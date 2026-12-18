@@ -1,0 +1,136 @@
+import math
+import unittest
+
+from atmoslab import diagnostics as diag
+from atmoslab import scenarios
+from atmoslab.model import ShallowWaterModel
+
+
+def finite(arr):
+    return all(math.isfinite(x) for x in arr)
+
+
+class ConservationTest(unittest.TestCase):
+    def check_mass(self, name, steps=300):
+        m = scenarios.make(name, nx=64, ny=32, seed=1)
+        m0 = diag.total_mass(m)
+        m.run(steps)
+        rel = abs(diag.total_mass(m) - m0) / m0
+        self.assertLess(rel, 1e-8, "%s mass drift %.2e" % (name, rel))
+        return m
+
+    def test_mass_conserved_jet(self):
+        self.check_mass("jet")
+
+    def test_mass_conserved_mountain(self):
+        self.check_mass("mountain")
+
+    def test_mass_conserved_blob(self):
+        self.check_mass("blob")
+
+    def test_walls_carry_no_flow(self):
+        m = self.check_mass("blob", steps=100)
+        nx = m.nx
+        self.assertTrue(all(x == 0.0 for x in m.v[:nx]))
+        self.assertTrue(all(x == 0.0 for x in m.v[-nx:]))
+
+
+class StabilityTest(unittest.TestCase):
+    def test_no_nans_any_scenario(self):
+        for name in sorted(scenarios.SCENARIOS):
+            m = scenarios.make(name, nx=64, ny=32, seed=2)
+            m.run(400)
+            self.assertFalse(m.has_nan(), name)
+            self.assertTrue(finite(m.h) and finite(m.u) and finite(m.v), name)
+            self.assertGreater(min(m.h), 0.0, name)
+            self.assertLess(m.cfl(), 1.0, name)
+
+
+class DeterminismTest(unittest.TestCase):
+    def run_jet(self, seed):
+        m = scenarios.make("jet", nx=48, ny=24, seed=seed)
+        m.run(120)
+        return m.h, m.u, m.v
+
+    def test_same_seed_identical(self):
+        self.assertEqual(self.run_jet(5), self.run_jet(5))
+
+    def test_different_seed_differs(self):
+        self.assertNotEqual(self.run_jet(5)[0], self.run_jet(6)[0])
+
+
+class GeostrophyTest(unittest.TestCase):
+    def test_balanced_jet_wind_matches_height_gradient(self):
+        m = scenarios.jet(nx=64, ny=32, perturb=False)
+        ug, vg = diag.geostrophic_wind(m)
+        uc, vc = diag.cell_velocity(m)
+        nx = m.nx
+        interior = range(nx, len(uc) - nx)   # one-sided rows at walls excluded
+        a = [uc[c] for c in interior]
+        b = [ug[c] for c in interior]
+        self.assertGreater(diag.correlation(a, b), 0.99)
+        peak = max(a)
+        for x, y in zip(a, b):
+            if x > 0.2 * peak:
+                self.assertGreater(y, 0.0)            # same sign (westerly)
+                self.assertLess(abs(x - y) / x, 0.1)  # and within 10 %
+        self.assertLess(max(abs(x) for x in vg), 1e-9)
+
+    def test_balanced_jet_is_steady_unbalanced_is_not(self):
+        bal = scenarios.jet(nx=64, ny=32, perturb=False)
+        unb = scenarios.jet(nx=64, ny=32, perturb=False)
+        unb.h = [unb.mean_depth] * len(unb.h)       # same wind, flat surface
+        bal.run(200)
+        unb.run(200)
+        vb = max(abs(x) for x in bal.v)
+        vu = max(abs(x) for x in unb.v)
+        self.assertLess(vb, 0.05)                    # m/s; jet peak is 40 m/s
+        self.assertGreater(vu, 100 * max(vb, 1e-6))
+        self.assertGreater(vu, 1.0)
+
+    def test_dome_adjusts_to_anticyclone(self):
+        m = scenarios.blob(nx=64, ny=32)
+        m.run(400)  # about 1.4 days, several inertial periods
+        nx, ny = m.nx, m.ny
+        z = diag.vorticity(m)
+        ic, jc = nx // 2, ny // 2
+        centre = [z[j * nx + i] for j in range(jc - 2, jc + 2) for i in range(ic - 2, ic + 2)]
+        self.assertLess(sum(centre) / len(centre), 0.0)  # clockwise = anticyclonic
+        uc, _ = diag.cell_velocity(m)
+        self.assertGreater(uc[(jc + 5) * nx + ic], 0.0)  # eastward north of the high
+        self.assertLess(uc[(jc - 6) * nx + ic], 0.0)     # westward south of it
+        # Gravity waves radiated by the collapse keep sloshing between the
+        # walls, so compare the wind with the geostrophic wind averaged over
+        # many snapshots (a common way to filter fast waves).
+        box = [(j * nx + i) for j in range(jc - 8, jc + 8) for i in range(ic - 12, ic + 12)]
+        U = [0.0] * len(box)
+        G = [0.0] * len(box)
+        for _ in range(30):
+            m.run(10)
+            uc, _ = diag.cell_velocity(m)
+            ug, _ = diag.geostrophic_wind(m)
+            U = [a + uc[c] for a, c in zip(U, box)]
+            G = [a + ug[c] for a, c in zip(G, box)]
+        self.assertGreater(diag.correlation(U, G), 0.95)
+        err = math.sqrt(sum((a - b) ** 2 for a, b in zip(U, G)) / sum(a * a for a in U))
+        self.assertLess(err, 0.35)
+
+
+class DiagnosticsTest(unittest.TestCase):
+    def test_energy_components(self):
+        m = scenarios.blob(nx=32, ny=16)
+        e = diag.energy(m)
+        self.assertEqual(e["kinetic"], 0.0)
+        self.assertGreater(e["potential"], 0.0)
+        m.run(50)
+        e2 = diag.energy(m)
+        self.assertGreater(e2["kinetic"], 0.0)
+        self.assertLess(e2["total"], e["total"] * 1.01)  # no spurious energy source
+
+    def test_unknown_scenario(self):
+        with self.assertRaises(ValueError):
+            scenarios.make("hurricane")
+
+
+if __name__ == "__main__":
+    unittest.main()

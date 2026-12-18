@@ -1,0 +1,147 @@
+"""Initial conditions: perturbed jet, flow over a mountain, dense blob."""
+
+from __future__ import annotations
+
+import math
+import random
+
+from .model import ShallowWaterModel
+
+
+def sech2(x):
+    c = math.cosh(x)
+    return 1.0 / (c * c)
+
+
+def balance_zonal_flow(m, u_of_row, h_south):
+    """Set a zonal flow u(j) and a depth h(j) in exact discrete geostrophic
+    balance on the C-grid: f * avg(u) = -g * d(h + b)/dy at every v face.
+
+    ``h_south`` is the surface height of the southernmost row before mass
+    adjustment; topography is subtracted afterwards so the *surface* is
+    balanced.
+    """
+    nx, ny = m.nx, m.ny
+    eta_row = [0.0] * ny
+    eta_row[0] = h_south
+    for j in range(1, ny):
+        ua = 0.5 * (u_of_row[j] + u_of_row[j - 1])
+        eta_row[j] = eta_row[j - 1] - m.f * m.dy / m.g * ua
+    for j in range(ny):
+        for i in range(nx):
+            c = j * nx + i
+            m.u[c] = u_of_row[j]
+            m.h[c] = eta_row[j] - m.b[c]
+    return eta_row
+
+
+def jet(nx=128, ny=64, seed=0, perturb=True, u0=40.0, width_km=500.0,
+        meander_km=500.0, wavenumber=2, **kw):
+    """Barotropically unstable sech^2 jet in geostrophic balance.
+
+    Unperturbed (``perturb=False``) the zonal jet and its depth field are in
+    exact discrete balance and the flow is steady apart from diffusion.
+    With ``perturb=True`` the jet axis is displaced north-south by a
+    wave-number-``wavenumber`` meander of amplitude ``meander_km`` (with the
+    matching geostrophic u and v) plus seeded depth noise; the meanders then
+    steepen into troughs and ridges with closed cyclonic and anticyclonic
+    circulations over a few simulated days.
+
+    Defaults use a finer 50 km grid (6400 x 3200 km domain) and a 150 s step
+    so the jet spans ten cells and is not smeared out by upwind diffusion.
+    """
+    kw.setdefault("dx", 5.0e4)
+    kw.setdefault("dt", 150.0)
+    kw.setdefault("nu", 5.0e3)
+    m = ShallowWaterModel(nx, ny, **kw)
+    L = width_km * 1e3
+    y0 = 0.5 * ny * m.dy
+    if not perturb:
+        rows = [u0 * sech2(((j + 0.5) * m.dy - y0) / L) for j in range(ny)]
+        eta = balance_zonal_flow(m, rows, 0.0)
+        shift = m.mean_depth - sum(eta) / ny
+        m.h = [x + shift for x in m.h]
+        m.scenario = "jet"
+        return m
+
+    rng = random.Random(seed)
+    A = meander_km * 1e3
+    k = 2 * math.pi * wavenumber / (nx * m.dx)
+    phase = rng.uniform(0, 2 * math.pi)
+    amp = m.f * u0 * L / m.g          # depth drop across half the jet
+
+    def axis(x):
+        return y0 + A * math.sin(k * x + phase)
+
+    for j in range(ny):
+        yc = (j + 0.5) * m.dy
+        for i in range(nx):
+            c = j * nx + i
+            xc = (i + 0.5) * m.dx
+            m.h[c] = m.mean_depth - amp * math.tanh((yc - axis(xc)) / L)
+            m.h[c] += rng.uniform(-1.5, 1.5)
+            xu = i * m.dx                       # u point: west face
+            m.u[c] = u0 * sech2((yc - axis(xu)) / L)
+    for j in range(1, ny):
+        yv = j * m.dy
+        for i in range(nx):
+            xv = (i + 0.5) * m.dx
+            m.v[j * nx + i] = (u0 * sech2((yv - axis(xv)) / L)
+                               * A * k * math.cos(k * xv + phase))
+    m.scenario = "jet"
+    return m
+
+
+def mountain(nx=128, ny=64, seed=0, u0=8.0, height=900.0, radius_km=500.0, **kw):
+    """Uniform balanced westerly flow impinging on an isolated Gaussian mountain."""
+    m = ShallowWaterModel(nx, ny, **kw)
+    R = radius_km * 1e3
+    xc, yc = 0.25 * nx * m.dx, 0.5 * ny * m.dy
+    for j in range(ny):
+        for i in range(nx):
+            r2 = ((i + 0.5) * m.dx - xc) ** 2 + ((j + 0.5) * m.dy - yc) ** 2
+            m.b[j * nx + i] = height * math.exp(-r2 / (R * R))
+    eta = balance_zonal_flow(m, [u0] * ny, 0.0)
+    shift = m.mean_depth - sum(eta) / ny
+    m.h = [x + shift for x in m.h]
+    m.scenario = "mountain"
+    return m
+
+
+def blob(nx=128, ny=64, seed=0, amplitude=200.0, radius_km=900.0, **kw):
+    """A fluid at rest with a raised Gaussian dome of dense fluid.
+
+    The dome collapses, radiates inertia-gravity waves, and leaves behind a
+    geostrophically adjusted anticyclone (clockwise flow around the high).
+    The default radius is comparable to the Rossby deformation radius
+    sqrt(g H) / f (about 1200 km), so a good part of the dome survives the
+    adjustment instead of radiating away entirely.
+    """
+    m = ShallowWaterModel(nx, ny, **kw)
+    R = radius_km * 1e3
+    xc, yc = 0.5 * nx * m.dx, 0.5 * ny * m.dy
+    for j in range(ny):
+        for i in range(nx):
+            r2 = ((i + 0.5) * m.dx - xc) ** 2 + ((j + 0.5) * m.dy - yc) ** 2
+            m.h[j * nx + i] += amplitude * math.exp(-r2 / (R * R))
+    m.scenario = "blob"
+    return m
+
+
+SCENARIOS = {
+    "jet": (jet, "Perturbed geostrophic jet meandering into troughs and ridges"),
+    "mountain": (mountain, "Balanced westerly flow over an isolated Gaussian mountain"),
+    "blob": (blob, "Dense fluid dome collapsing into gravity waves and an anticyclone"),
+}
+
+
+def make(name, **kw):
+    """Build a scenario by name. Keyword arguments set to None are dropped,
+    so scenario defaults (grid spacing, time step) apply."""
+    kw = {k: v for k, v in kw.items() if v is not None}
+    try:
+        fn = SCENARIOS[name][0]
+    except KeyError:
+        raise ValueError("unknown scenario %r (choose from %s)"
+                         % (name, ", ".join(sorted(SCENARIOS))))
+    return fn(**kw)
