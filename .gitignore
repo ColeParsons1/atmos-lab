@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.DS_Store
+._*
+# scratch runs (the committed demo reports live in reports/)
+out/
