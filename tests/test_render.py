@@ -1,0 +1,71 @@
+import base64
+import json
+import os
+import re
+import shutil
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+from atmoslab import scenarios
+from atmoslab.cli import main, run
+from atmoslab.render import Recorder, build_report, energy_chart, mass_chart
+
+
+def payload(html):
+    return json.loads(re.search(r"const D = (\{.*?\});\n", html, re.S).group(1))
+
+
+class RenderTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model, cls.rec = run("blob", steps=40, frames=4, nx=32, ny=16)
+
+    def test_recorder_frames_and_sizes(self):
+        enc = self.rec.encode()
+        self.assertEqual(enc["count"], 5)  # initial state + 4 snapshots
+        self.assertEqual(len(base64.b64decode(enc["heights"])), 5 * 32 * 16)
+        self.assertEqual(len(base64.b64decode(enc["vorts"])), 5 * 16 * 8)
+        self.assertEqual(len(base64.b64decode(enc["quivers"])), 5 * enc["qnx"] * enc["qny"] * 2)
+        self.assertEqual(len(enc["hmin"]), 5)
+
+    def test_charts_are_valid_svg(self):
+        for svg in (energy_chart(self.rec.stats), mass_chart(self.rec.stats)):
+            root = ET.fromstring(svg)
+            self.assertTrue(root.tag.endswith("svg"))
+            self.assertTrue(any(el.tag.endswith("polyline") for el in root.iter()))
+
+    def test_report_is_self_contained(self):
+        html = build_report(self.rec, {"scenario": "blob", "description": "d", "steps": 40,
+                                       "dt": 300.0, "dx": 1e5, "f": 1e-4, "g": 9.81})
+        self.assertTrue(html.startswith("<!DOCTYPE html>"))
+        self.assertNotIn("<!--ENERGY-->", html)
+        self.assertNotIn("src=\"http", html)
+        d = payload(html)
+        self.assertEqual(d["count"], 5)
+        self.assertEqual(len(d["stats"]), 5)
+
+    def test_cli_end_to_end(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            out = os.path.join(tmp, "r", "report.html")
+            self.assertEqual(main(["--scenario", "mountain", "--steps", "30", "--frames", "3",
+                                   "--nx", "32", "--ny", "16", "--out", out, "--quiet"]), 0)
+            with open(out, encoding="utf-8") as fh:
+                d = payload(fh.read())
+            self.assertEqual(d["scenario"], "mountain")
+            self.assertEqual(d["count"], 4)
+            self.assertLess(max(abs(s["drift"]) for s in d["stats"]), 1e-8)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_report_deterministic(self):
+        meta = {"scenario": "jet", "description": "d", "steps": 20, "dt": 150.0,
+                "dx": 5e4, "f": 1e-4, "g": 9.81}
+        a = build_report(run("jet", steps=20, frames=2, nx=32, ny=16, seed=4)[1], meta)
+        b = build_report(run("jet", steps=20, frames=2, nx=32, ny=16, seed=4)[1], meta)
+        self.assertEqual(a, b)
+
+
+if __name__ == "__main__":
+    unittest.main()
