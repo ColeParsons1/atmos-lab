@@ -1,0 +1,205 @@
+# atmos-lab
+
+A simplified regional atmosphere model: rotating shallow-water dynamics,
+jets, mountains and geostrophic adjustment, with animated HTML diagnostics.
+Pure Python 3, standard library only.
+
+## Overview
+
+atmos-lab integrates the single-layer **rotating shallow-water equations** on
+an f-plane, the standard toy model for large-scale atmospheric dynamics. A
+layer of fluid of depth `h` over topography `b` moves with velocity `(u, v)`
+under gravity and the Coriolis force. That is enough to produce geostrophic
+jets and their meanders, flow deflected around mountains, inertia-gravity
+waves and geostrophic adjustment.
+
+The model runs on a 128x64 Arakawa C-grid, periodic west to east with solid
+walls to the north and south. A 2000-step run takes about 50 seconds in pure
+Python. Each operator is a list comprehension over row-shifted copies of
+flat lists, with no per-cell Python function calls.
+
+Every run writes a self-contained `report.html`: an animated heatmap of
+surface height or relative vorticity with wind arrows, plus SVG charts of
+energy partition and mass conservation.
+
+## Features
+
+- **Model** (`atmoslab/model.py`)
+  - prognostic depth `h` and winds `u`, `v` on a C-grid
+  - pressure-gradient force from the free surface `h + b` (topography aware)
+  - f-plane Coriolis force (`f = 1e-4 s^-1` by default)
+  - first-order upwind advection of momentum and of depth (mass fluxes)
+  - weak Laplacian diffusion (free-slip at the walls)
+  - flux-form continuity: total mass is conserved to round-off
+  - forward-backward time stepping: depth first, then the momentum
+    components one at a time in alternating order, which keeps
+    inertia-gravity waves and inertial oscillations stable
+- **Diagnostics** (`atmoslab/diagnostics.py`): total mass, kinetic and
+  available potential energy, relative vorticity, geostrophic wind,
+  cell-centred winds, run summary
+- **Scenarios** (`atmoslab/scenarios.py`)
+  - `jet`: a 40 m/s sech² westerly jet in geostrophic balance, displaced by a
+    seeded wave-number-2 meander. It develops troughs and ridges with closed
+    cyclonic and anticyclonic lobes (50 km grid, 150 s step, 3.5 days)
+  - `mountain`: balanced 8 m/s westerlies over a 900 m Gaussian mountain. An
+    anticyclone forms over the peak with a cyclonic lee trough and a
+    meandering wake downstream (100 km grid, 300 s step, 6.9 days)
+  - `blob`: a 200 m dome of fluid at rest collapses, radiates inertia-gravity
+    wave rings, and leaves a geostrophically adjusted anticyclone
+    (100 km grid, 300 s step, 6.9 days)
+- **Report** (`atmoslab/render.py`): one HTML file with embedded frames
+  (uint8 height per frame with its own range, 2x2-averaged vorticity,
+  sub-sampled wind vectors), play/pause, step, scrub, speed, field switcher,
+  arrow toggle, legend, per-frame stats, a run summary, and SVG charts
+  generated in Python
+- **CLI** (`atmoslab/cli.py`): `--scenario`, `--steps`, `--frames`, `--seed`,
+  `--nx`, `--ny`, `--dt`, `--out`
+
+## Requirements
+
+- Python 3.9 or newer (developed against 3.9.6)
+- No third-party packages
+- A modern browser for the reports
+
+## Usage
+
+```
+$ python3 -m atmoslab --scenario jet --steps 2000 --out reports/jet.html
+atmos-lab: scenario=jet grid=128x64 steps=2000 (Perturbed geostrophic jet meandering into troughs and ridges)
+  step   250  day  0.43  max wind  39.5 m/s  KE 5.948e+18 J  mass drift +0.0e+00  (6.0s)
+  step   500  day  0.87  max wind  32.6 m/s  KE 5.309e+18 J  mass drift +0.0e+00  (12.0s)
+  step   750  day  1.30  max wind  29.6 m/s  KE 4.935e+18 J  mass drift +0.0e+00  (18.0s)
+  step  1000  day  1.74  max wind  27.4 m/s  KE 4.532e+18 J  mass drift +0.0e+00  (24.0s)
+  step  1250  day  2.17  max wind  26.5 m/s  KE 4.214e+18 J  mass drift +0.0e+00  (30.0s)
+  step  1500  day  2.60  max wind  26.9 m/s  KE 4.040e+18 J  mass drift +0.0e+00  (36.0s)
+  step  1750  day  3.04  max wind  26.5 m/s  KE 3.769e+18 J  mass drift +0.0e+00  (42.0s)
+  step  2000  day  3.47  max wind  26.0 m/s  KE 3.580e+18 J  mass drift +0.0e+00  (48.1s)
+energy 1.0457e+19 -> 5.5938e+18 J (-46.51%), max |mass drift| 0.0e+00
+wrote reports/jet.html (1133 KB, 81 frames) in 48.1s
+```
+
+The other scenarios:
+
+```
+$ python3 -m atmoslab --scenario mountain --steps 2000 --out reports/mountain.html
+...
+energy 1.3028e+19 -> 1.2630e+19 J (-3.06%), max |mass drift| 0.0e+00
+wrote reports/mountain.html (1133 KB, 81 frames) in 49.2s
+
+$ python3 -m atmoslab --scenario blob --steps 2000 --out reports/blob.html
+...
+energy 2.3413e+17 -> 1.9083e+17 J (-18.49%), max |mass drift| 0.0e+00
+wrote reports/blob.html (1133 KB, 81 frames) in 49.1s
+```
+
+`python3 -m atmoslab.cli` works too. Options:
+
+| flag | default | meaning |
+|------|---------|---------|
+| `--scenario` | `jet` | `jet`, `mountain` or `blob` |
+| `--steps` | 2000 | number of time steps |
+| `--frames` | 80 | snapshots stored in the report (plus the initial state) |
+| `--seed` | 0 | seed for the jet's meander phase and noise |
+| `--nx`, `--ny` | 128, 64 | grid size |
+| `--dt` | per scenario | time step in seconds (150 for `jet`, 300 otherwise) |
+| `--out` | `report.html` | output path (directories are created) |
+
+The reported mass drift is `(M - M0) / M0`, with each total summed by
+`math.fsum`. The flux-form scheme keeps it at zero or within a few ulps.
+Energy is not conserved: first-order upwind advection is diffusive, and the
+jet loses about half its energy over 3.5 days. That is the price of a cheap,
+monotone, very stable scheme.
+
+### Library use
+
+```python
+from atmoslab import scenarios, diagnostics
+
+m = scenarios.make("blob", nx=128, ny=64)
+m.run(500)
+print(diagnostics.summary(m))          # mass, energy, max wind, vorticity...
+ug, vg = diagnostics.geostrophic_wind(m)
+```
+
+`ShallowWaterModel(nx, ny, dx=1e5, dt=300, f=1e-4, nu=2e4, depth=1500)` can
+also be built directly: fill `h`, `b`, `u`, `v` (flat lists, row-major,
+`j` northward) and call `step()` or `run(n)`.
+
+## Viewing the reports in a browser
+
+Three reports are committed in `reports/`, with an `index.html` linking them.
+From the repository root:
+
+```
+python3 -m http.server 8000
+```
+
+then open <http://localhost:8000/> or go straight to
+<http://localhost:8000/reports/jet.html>. The reports are single files with
+no external assets, so opening one directly from disk also works. Inside a
+report:
+
+- **Field**: surface height (colour range rescaled every frame so weak late
+  waves stay visible; the legend shows the range) or relative vorticity
+  (red = cyclonic, blue = anticyclonic)
+- **wind arrows**: winds at every 8th cell, scaled to the strongest wind in the run
+- **Pause / step / slider / speed** for playback; space toggles play
+- below the map: the **energy chart** (kinetic, potential and total as a
+  fraction of the initial total) and the **mass chart** (relative drift)
+
+## Tests
+
+```
+$ python3 -m unittest discover -s tests -v
+...
+Ran 23 tests in 21.4s
+
+OK
+```
+
+The suite runs on reduced grids (64x32 and smaller) and checks:
+
+- **mass conservation**: relative drift below 1e-8 after 300 steps for every
+  scenario; zero normal flow through the walls
+- **geostrophic balance**: for the unperturbed jet, the diagnosed geostrophic
+  wind matches the model wind (correlation > 0.99, same sign, within 10%); the
+  balanced jet stays steady (max |v| < 0.05 m/s after 200 steps), while the
+  same wind over a flat surface immediately generates > 1 m/s of
+  ageostrophic flow; a collapsing dome adjusts to an *anticyclone* (negative
+  vorticity at the centre, eastward wind to the north, westward to the south)
+  whose time-averaged wind tracks the geostrophic wind (correlation > 0.95)
+- **stability**: no NaNs or infinities, depth stays positive, CFL < 1 for
+  400 steps of every scenario; a resting fluid, even over rough topography,
+  stays at rest
+- **determinism**: same seed gives identical fields and identical reports;
+  different seeds differ
+- **diagnostics and output**: vorticity of a uniform shear, energy partition,
+  periodic shifts, valid SVG charts, frame counts and sizes of the embedded
+  data, CLI end to end
+
+## Numerical notes
+
+- Grid: `h`, `b` at cell centres; `u` on west faces (periodic); `v` on south
+  faces with rows `0` and `ny` fixed at zero (walls).
+- Continuity: `h -= dt * div(F)` with upwind face fluxes `F = u * h_upwind`.
+  Every flux leaves one cell and enters its neighbour, so the global sum
+  changes only by round-off.
+- Momentum: upwind `u·grad(u)`, Coriolis with the 4-point average of the
+  other component, pressure gradient from the *updated* surface
+  (forward-backward), Laplacian diffusion `nu = 2e4` (`5e3` for the jet).
+- Gravity-wave speed is `sqrt(g H) ≈ 121 m/s` for `H = 1500 m`, and the
+  Rossby deformation radius is `sqrt(g H) / f ≈ 1200 km`. The default steps
+  keep the Courant number around 0.4-0.5.
+
+## Roadmap
+
+- second-order (limited) advection to cut numerical diffusion
+- beta-plane Coriolis for genuine Rossby-wave propagation
+- moisture tracer with condensation and latent heating
+- radiative relaxation and day/season forcing
+- two-layer model for baroclinic instability and fronts
+- potential-vorticity diagnostics and tracer advection in the report
+
+## License
+
+MIT. See [LICENSE](LICENSE).
