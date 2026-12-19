@@ -49,6 +49,44 @@ class ConservationTest(unittest.TestCase):
         self.assertTrue(all(x == 0.0 for x in m.v[-nx:]))
 
 
+class TracerTest(unittest.TestCase):
+    def test_uniform_tracer_stays_uniform(self):
+        for adv in ("upwind", "vanleer"):
+            m = scenarios.make("jet", nx=48, ny=24, advection=adv)
+            m.tracer = [7.0] * len(m.h)
+            m.run(150)
+            self.assertLess(max(abs(t - 7.0) for t in m.tracer), 1e-11, adv)
+
+    def test_tracer_content_conserved_and_bounded(self):
+        for adv in ("upwind", "vanleer"):
+            m = scenarios.make("jet", nx=48, ny=24, advection=adv)
+            m.tracer = [math.tanh((c // m.nx - 12) / 3.0) for c in range(len(m.h))]
+            lo, hi = min(m.tracer), max(m.tracer)
+            c0 = diag.tracer_content(m)
+            m.run(200)
+            self.assertLess(abs(diag.tracer_content(m) - c0) / (abs(c0) + diag.total_mass(m)),
+                            1e-12, adv)
+            span = hi - lo
+            self.assertGreater(min(m.tracer), lo - 0.01 * span, adv)
+            self.assertLess(max(m.tracer), hi + 0.01 * span, adv)
+
+    def test_limited_tracer_keeps_sharper_gradients(self):
+        spread = {}
+        for adv in ("upwind", "vanleer"):
+            # a sharp step across the jet, smeared by its meanders
+            m = scenarios.make("jet", nx=48, ny=24, advection=adv)
+            m.tracer = [1.0 if c // m.nx >= 12 else 0.0 for c in range(len(m.h))]
+            m.run(200)
+            spread[adv] = sum(1 for t in m.tracer if 0.05 < t < 0.95)
+        # measured: 1052 smeared cells with upwind, 824 with van Leer
+        self.assertLess(spread["vanleer"], 0.85 * spread["upwind"])
+
+    def test_no_tracer_by_default(self):
+        m = scenarios.make("blob", nx=16, ny=8)
+        self.assertIsNone(m.tracer)
+        self.assertEqual(diag.tracer_content(m), 0.0)
+
+
 class StabilityTest(unittest.TestCase):
     def test_no_nans_any_scenario(self):
         for name in sorted(scenarios.SCENARIOS):

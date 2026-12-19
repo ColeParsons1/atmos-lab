@@ -115,6 +115,9 @@ class ShallowWaterModel:
         self.v = [0.0] * (nx * (ny + 1))
         self.time = 0.0
         self.steps = 0
+        # optional passive tracer (e.g. a temperature-like scalar), one value
+        # per cell; None disables it
+        self.tracer = None
         self._build_indices()
 
     # ----------------------------------------------------------- indexing
@@ -188,9 +191,12 @@ class ShallowWaterModel:
                           for vv, hs, hn, ss, sn in zip(v[nx:-nx], h[:-nx], h[nx:],
                                                         sy[:-nx], sy[nx:])] + zeros
         FxE = shift_east(Fx, nx)
+        h_old = h
         h = [hc - kx * (fe - fw) - ky * (fn - fs)
              for hc, fe, fw, fn, fs in zip(h, FxE, Fx, Fy[nx:], Fy[:-nx])]
         self.h = h
+        if self.tracer is not None:
+            self.tracer = self._advect_tracer(self.tracer, h_old, h, Fx, Fy, u, v)
 
         eta = [a + c for a, c in zip(h, b)]
         if self.steps % 2 == 0:
@@ -202,6 +208,38 @@ class ShallowWaterModel:
         self.u, self.v = u, v
         self.time += dt
         self.steps += 1
+
+    def _advect_tracer(self, th, h_old, h_new, Fx, Fy, u, v):
+        """Advance a passive tracer in flux form with the same mass fluxes
+        as the continuity equation: (h th)' = h th - dt div(F th_face).
+
+        Using the very same fluxes keeps a uniform tracer exactly uniform and
+        conserves the tracer content sum(h th) to round-off. Face values are
+        upwind, plus van Leer limited slopes when ``advection='vanleer'``.
+        """
+        nx = self.nx
+        kx, ky = self.dt / self.dx, self.dt / self.dy
+        tW = shift_west(th, nx)
+        zeros = [0.0] * nx
+        if self.advection == "upwind":
+            Gx = [f * (tw if uu > 0.0 else tc) for f, uu, tw, tc in zip(Fx, u, tW, th)]
+            Gy = zeros + [f * (ts if vv > 0.0 else tn)
+                          for f, vv, ts, tn in zip(Fy[nx:-nx], v[nx:-nx], th[:-nx], th[nx:])] + zeros
+        else:
+            sx = vl_slopes(th, tW, shift_east(th, nx))
+            sxW = shift_west(sx, nx)
+            Gx = [f * (tw + 0.5 * (1.0 - kx * uu) * sw if uu > 0.0
+                       else tc - 0.5 * (1.0 + kx * uu) * sc)
+                  for f, uu, tw, tc, sw, sc in zip(Fx, u, tW, th, sxW, sx)]
+            sy = vl_slopes(th, th[:nx] + th[:-nx], th[nx:] + th[-nx:])
+            Gy = zeros + [f * (ts + 0.5 * (1.0 - ky * vv) * ss if vv > 0.0
+                               else tn - 0.5 * (1.0 + ky * vv) * sn)
+                          for f, vv, ts, tn, ss, sn in zip(Fy[nx:-nx], v[nx:-nx], th[:-nx],
+                                                           th[nx:], sy[:-nx], sy[nx:])] + zeros
+        GxE = shift_east(Gx, nx)
+        return [(ho * tc - kx * (ge - gw) - ky * (gn - gs)) / hn
+                for ho, hn, tc, ge, gw, gn, gs in zip(h_old, h_new, th, GxE, Gx,
+                                                      Gy[nx:], Gy[:-nx])]
 
     def _update_u(self, u, v, eta):
         nx = self.nx

@@ -12,6 +12,14 @@ def total_mass(m):
     return math.fsum(m.h) * m.dx * m.dy
 
 
+def tracer_content(m):
+    """Integral of h * tracer (tracer units * m^3); conserved by the
+    flux-form tracer scheme. Zero when the model carries no tracer."""
+    if m.tracer is None:
+        return 0.0
+    return math.fsum(h * t for h, t in zip(m.h, m.tracer)) * m.dx * m.dy
+
+
 def cell_velocity(m):
     """Velocity components interpolated to cell centres."""
     nx = m.nx
