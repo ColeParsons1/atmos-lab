@@ -109,11 +109,16 @@ def main(argv=None):
                          "(default: the scenario's own, 1.6e-11 for rossby, 0 otherwise)")
     ap.add_argument("--stats-csv", metavar="PATH",
                     help="also write the per-snapshot diagnostics as CSV")
-    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--quiet", action="store_true",
+                    help="print nothing except errors")
     args = ap.parse_args(argv)
 
     t0 = time.time()
     last = [0]
+
+    def say(*a):
+        if not args.quiet:
+            print(*a)
 
     def progress(m, rec):
         if args.quiet:
@@ -127,7 +132,7 @@ def main(argv=None):
             sys.stdout.flush()
 
     desc = scenarios.SCENARIOS[args.scenario][1]
-    print("atmos-lab: scenario=%s grid=%dx%d steps=%d (%s)"
+    say("atmos-lab: scenario=%s grid=%dx%d steps=%d (%s)"
           % (args.scenario, args.nx, args.ny, args.steps, desc))
     try:
         model, rec = run(args.scenario, args.steps, args.frames, args.seed,
@@ -136,7 +141,7 @@ def main(argv=None):
         print("atmoslab: error: %s" % exc, file=sys.stderr)
         return 1
     wall = time.time() - t0
-    print("advection: %s" % model.advection)
+    say("advection: %s" % model.advection)
     meta = {"scenario": args.scenario, "description": desc, "steps": args.steps,
             "dt": model.dt, "dx": model.dx, "f": model.f, "g": model.g,
             "seed": args.seed, "wall": wall, "advection": model.advection, "beta": model.beta}
@@ -150,13 +155,13 @@ def main(argv=None):
             os.makedirs(d, exist_ok=True)
         write_stats_csv(args.stats_csv, rec.stats)
     first, final = rec.stats[0], rec.stats[-1]
-    print("energy %.4e -> %.4e J (%+.2f%%), max |mass drift| %.1e"
+    say("energy %.4e -> %.4e J (%+.2f%%), max |mass drift| %.1e"
           % (first["energy"], final["energy"], 100 * (final["energy"] / first["energy"] - 1),
              max(abs(s["mass_drift"]) for s in rec.stats)))
     if "grad_ratio" in final:
-        print("fronts: peak gradient %.2fx starting, frontal area %.1f%% at the end"
+        say("fronts: peak gradient %.2fx starting, frontal area %.1f%% at the end"
               % (max(s["grad_ratio"] for s in rec.stats), 100 * final["front_area"]))
-    print("wrote %s (%.0f KB, %d frames) in %.1fs" % (args.out, size / 1024.0, len(rec.stats), wall))
+    say("wrote %s (%.0f KB, %d frames) in %.1fs" % (args.out, size / 1024.0, len(rec.stats), wall))
     return 0
 
 

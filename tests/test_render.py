@@ -90,8 +90,10 @@ class RenderTest(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             out = os.path.join(tmp, "r", "report.html")
-            self.assertEqual(main(["--scenario", "mountain", "--steps", "30", "--frames", "3",
-                                   "--nx", "32", "--ny", "16", "--out", out, "--quiet"]), 0)
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertEqual(main(["--scenario", "mountain", "--steps", "30", "--frames", "3",
+                                       "--nx", "32", "--ny", "16", "--out", out, "--quiet"]), 0)
+            self.assertEqual(log.getvalue(), "")   # --quiet silences the run entirely
             with open(out, encoding="utf-8") as fh:
                 d = payload(fh.read())
             self.assertEqual(d["scenario"], "mountain")
@@ -113,7 +115,7 @@ class RenderTest(unittest.TestCase):
             out = os.path.join(tmp, "vl.html")
             with contextlib.redirect_stdout(io.StringIO()) as log:
                 main(["--scenario", "blob", "--steps", "20", "--frames", "2", "--nx", "16",
-                      "--ny", "8", "--advection", "vanleer", "--out", out, "--quiet"])
+                      "--ny", "8", "--advection", "vanleer", "--out", out])
             self.assertIn("advection: vanleer", log.getvalue())
             with open(out, encoding="utf-8") as fh:
                 html = fh.read()
