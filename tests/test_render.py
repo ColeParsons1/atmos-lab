@@ -1,4 +1,6 @@
 import base64
+import contextlib
+import io
 import json
 import os
 import re
@@ -65,6 +67,16 @@ class RenderTest(unittest.TestCase):
             rec = run("blob", steps=steps, frames=frames, nx=16, ny=8)[1]
             self.assertLessEqual(len(rec.stats) - 1, frames, (steps, frames))
             self.assertEqual(rec.stats[-1]["t"], steps * 300.0)
+
+    def test_cli_rejects_bad_arguments(self):
+        for bad in (["--steps", "0"], ["--steps", "-5"], ["--frames", "0"],
+                    ["--nx", "4"], ["--ny", "0"], ["--nx", "abc"],
+                    ["--dt", "0"], ["--dt", "-10"], ["--dt", "nan"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+                main(["--scenario", "blob", "--out", os.devnull] + bad)
+            self.assertEqual(cm.exception.code, 2, bad)
+            self.assertIn(bad[0], err.getvalue())
 
     def test_report_deterministic(self):
         meta = {"scenario": "jet", "description": "d", "steps": 20, "dt": 150.0,

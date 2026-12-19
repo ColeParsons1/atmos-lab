@@ -33,16 +33,42 @@ def run(scenario="jet", steps=2000, frames=80, seed=0, nx=128, ny=64,
     return model, rec
 
 
+MIN_CELLS = 8   # the wind-arrow grid samples every 8th cell
+
+
+def _positive_int(minimum):
+    def parse(text):
+        try:
+            n = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("expected an integer, got %r" % text)
+        if n < minimum:
+            raise argparse.ArgumentTypeError("must be at least %d, got %d" % (minimum, n))
+        return n
+    return parse
+
+
+def _positive_float(text):
+    try:
+        x = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a number, got %r" % text)
+    if not x > 0 or x != x or x == float("inf"):
+        raise argparse.ArgumentTypeError("must be a positive number of seconds, got %s" % text)
+    return x
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="atmoslab",
                                  description="Rotating shallow-water atmosphere model with HTML diagnostics")
     ap.add_argument("--scenario", default="jet", choices=sorted(scenarios.SCENARIOS))
-    ap.add_argument("--steps", type=int, default=2000)
-    ap.add_argument("--frames", type=int, default=80, help="snapshots stored in the report")
+    ap.add_argument("--steps", type=_positive_int(1), default=2000)
+    ap.add_argument("--frames", type=_positive_int(1), default=80,
+                    help="snapshots stored in the report")
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--nx", type=int, default=128)
-    ap.add_argument("--ny", type=int, default=64)
-    ap.add_argument("--dt", type=float, default=None,
+    ap.add_argument("--nx", type=_positive_int(MIN_CELLS), default=128)
+    ap.add_argument("--ny", type=_positive_int(MIN_CELLS), default=64)
+    ap.add_argument("--dt", type=_positive_float, default=None,
                     help="time step in seconds (default: scenario's own, 150 s for jet, 300 s otherwise)")
     ap.add_argument("--out", default="report.html")
     ap.add_argument("--quiet", action="store_true")
