@@ -28,6 +28,20 @@ class ConservationTest(unittest.TestCase):
     def test_mass_conserved_blob(self):
         self.check_mass("blob")
 
+    def test_mass_conserved_with_limited_advection(self):
+        for name in sorted(scenarios.SCENARIOS):
+            m = scenarios.make(name, nx=48, ny=24, seed=1, advection="vanleer")
+            m0 = diag.total_mass(m)
+            m.run(200)
+            rel = abs(diag.total_mass(m) - m0) / m0
+            self.assertLess(rel, 1e-12, "%s mass drift %.2e" % (name, rel))
+            self.assertGreater(min(m.h), 0.0, name)
+            self.assertFalse(m.has_nan(), name)
+
+    def test_unknown_advection_scheme(self):
+        with self.assertRaises(ValueError):
+            ShallowWaterModel(8, 8, advection="spectral")
+
     def test_walls_carry_no_flow(self):
         m = self.check_mass("blob", steps=100)
         nx = m.nx

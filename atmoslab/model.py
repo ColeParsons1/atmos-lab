@@ -54,10 +54,32 @@ def shift_east(a, nx):
     return out
 
 
+def vl_slopes(a, lo, hi):
+    """Van Leer limited slopes from backward (``a - lo``) and forward
+    (``hi - a``) differences: their harmonic mean when they agree in sign,
+    zero at extrema. Written without branches so it stays a fast
+    comprehension; the tiny constant only matters when both differences are
+    zero, where the slope is zero anyway."""
+    out = []
+    for c, l, r in zip(a, lo, hi):
+        d1 = c - l
+        d2 = r - c
+        out.append((d1 * abs(d2) + d2 * abs(d1)) / (abs(d1) + abs(d2) + 1e-300))
+    return out
+
+
+ADVECTION_SCHEMES = ("upwind", "vanleer")
+
+
 class ShallowWaterModel:
     def __init__(self, nx: int = 128, ny: int = 64, dx: float = 1.0e5,
                  dy: float = None, dt: float = 300.0, g: float = 9.81,
-                 f: float = 1.0e-4, nu: float = 2.0e4, depth: float = 1500.0):
+                 f: float = 1.0e-4, nu: float = 2.0e4, depth: float = 1500.0,
+                 advection: str = "upwind"):
+        if advection not in ADVECTION_SCHEMES:
+            raise ValueError("unknown advection scheme %r (choose from %s)"
+                             % (advection, ", ".join(ADVECTION_SCHEMES)))
+        self.advection = advection
         self.nx, self.ny = nx, ny
         self.dx = dx
         self.dy = dx if dy is None else dy
@@ -102,14 +124,29 @@ class ShallowWaterModel:
         dt, dx, dy = self.dt, self.dx, self.dy
         h, u, v, b = self.h, self.u, self.v, self.b
 
-        # ---- continuity: upwind fluxes through faces -------------------
-        hW = shift_west(h, nx)
-        Fx = [uu * (hw if uu > 0.0 else hc) for uu, hw, hc in zip(u, hW, h)]
-        FxE = shift_east(Fx, nx)
-        zeros = [0.0] * nx
-        Fy = zeros + [vv * (hs if vv > 0.0 else hn)
-                      for vv, hs, hn in zip(v[nx:-nx], h[:-nx], h[nx:])] + zeros
+        # ---- continuity: fluxes through faces ---------------------------
         kx, ky = dt / dx, dt / dy
+        hW = shift_west(h, nx)
+        zeros = [0.0] * nx
+        if self.advection == "upwind":
+            Fx = [uu * (hw if uu > 0.0 else hc) for uu, hw, hc in zip(u, hW, h)]
+            Fy = zeros + [vv * (hs if vv > 0.0 else hn)
+                          for vv, hs, hn in zip(v[nx:-nx], h[:-nx], h[nx:])] + zeros
+        else:
+            # MUSCL / flux-limited: upwind value plus a van Leer limited
+            # slope, scaled by (1 - Courant) as in Lax-Wendroff. Still one
+            # flux per face, so mass stays conserved to round-off.
+            sx = vl_slopes(h, hW, shift_east(h, nx))
+            sxW = shift_west(sx, nx)
+            Fx = [uu * (hw + 0.5 * (1.0 - kx * uu) * sw if uu > 0.0
+                        else hc - 0.5 * (1.0 + kx * uu) * sc)
+                  for uu, hw, hc, sw, sc in zip(u, hW, h, sxW, sx)]
+            sy = vl_slopes(h, h[:nx] + h[:-nx], h[nx:] + h[-nx:])   # zero at walls
+            Fy = zeros + [vv * (hs + 0.5 * (1.0 - ky * vv) * ss if vv > 0.0
+                                else hn - 0.5 * (1.0 + ky * vv) * sn)
+                          for vv, hs, hn, ss, sn in zip(v[nx:-nx], h[:-nx], h[nx:],
+                                                        sy[:-nx], sy[nx:])] + zeros
+        FxE = shift_east(Fx, nx)
         h = [hc - kx * (fe - fw) - ky * (fn - fs)
              for hc, fe, fw, fn, fs in zip(h, FxE, Fx, Fy[nx:], Fy[:-nx])]
         self.h = h
