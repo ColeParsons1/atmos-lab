@@ -53,6 +53,34 @@ class CoreModelTest(unittest.TestCase):
                                0.5 * m.dx * m.dy * (127 * 1.44e-8 / 1000.0 + 1.44e-8 / 1200.0),
                                delta=1e-12)
 
+    def test_frontogenesis_of_pure_deformation(self):
+        # u = a x, v = -a y squeezes isolines of T = y together: |grad T|
+        # grows at exactly rate a; T = x is stretched apart at rate -a
+        a, n = 1e-5, 16
+        m = ShallowWaterModel(n, n, dx=1e4)
+        for j in range(n):
+            for i in range(n):
+                m.u[j * n + i] = a * (i * 1e4)               # west face x
+        for j in range(n + 1):
+            for i in range(n):
+                m.v[j * n + i] = -a * (j * 1e4)              # south face y
+        inner = [j * n + i for j in range(3, n - 3) for i in range(3, n - 3)]
+        m.tracer = [0.002 * (c // n) * 1e4 for c in range(n * n)]     # T = 0.002 y
+        g = diag.tracer_gradient(m)
+        f = diag.frontogenesis(m)
+        for c in inner:
+            self.assertAlmostEqual(g[c], 0.002, places=12)
+            self.assertAlmostEqual(f[c] / g[c], a, places=12)
+        st = diag.front_stats(m, 0.001)
+        self.assertAlmostEqual(st["grad_max"], 0.002, places=12)
+        self.assertEqual(st["front_area"], 1.0)
+        self.assertGreater(st["frontogenesis"], 0.0)
+        self.assertEqual(diag.front_stats(m, 1.0)["front_area"], 0.0)
+        m.tracer = [0.002 * (c % n) * 1e4 for c in range(n * n)]      # T = 0.002 x
+        f = diag.frontogenesis(m)
+        for c in inner:
+            self.assertAlmostEqual(f[c] / 0.002, -a, places=12)
+
     def test_single_bump_conserves_mass_and_spreads(self):
         m = ShallowWaterModel(32, 16)
         m.h[8 * 32 + 16] += 50.0

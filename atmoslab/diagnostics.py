@@ -20,6 +20,60 @@ def tracer_content(m):
     return math.fsum(h * t for h, t in zip(m.h, m.tracer)) * m.dx * m.dy
 
 
+def _centre_gradient(m, a):
+    """(d/dx, d/dy) of a cell-centre field: centred differences, periodic
+    in x, one-sided next to the walls."""
+    nx, ny = m.nx, m.ny
+    gx, gy = [], []
+    for j in range(ny):
+        jn, js = min(j + 1, ny - 1), max(j - 1, 0)
+        sy = 1.0 / ((jn - js) * m.dy)
+        r, rn, rs = j * nx, jn * nx, js * nx
+        for i in range(nx):
+            gx.append((a[r + (i + 1) % nx] - a[r + (i - 1) % nx]) / (2 * m.dx))
+            gy.append((a[rn + i] - a[rs + i]) * sy)
+    return gx, gy
+
+
+def tracer_gradient(m):
+    """Magnitude of the tracer gradient |grad(tracer)| at cell centres
+    (tracer units per metre); fronts are where it is large."""
+    gx, gy = _centre_gradient(m, m.tracer)
+    return [math.hypot(a, b) for a, b in zip(gx, gy)]
+
+
+def frontogenesis(m):
+    """Kinematic (Petterssen) frontogenesis function at cell centres,
+    F = d|grad T|/dt following the flow for a conserved tracer T:
+
+        F = -(Tx (ux Tx + vx Ty) + Ty (uy Tx + vy Ty)) / |grad T|
+
+    Positive where deformation and convergence sharpen the gradient
+    (frontogenesis), negative where they weaken it (units: tracer per metre
+    per second). Zero where the gradient vanishes."""
+    tx, ty = _centre_gradient(m, m.tracer)
+    uc, vc = cell_velocity(m)
+    ux, uy = _centre_gradient(m, uc)
+    vx, vy = _centre_gradient(m, vc)
+    out = []
+    for a, b, p, q, r, s in zip(tx, ty, ux, uy, vx, vy):
+        g = math.hypot(a, b)
+        out.append(-(a * (p * a + r * b) + b * (q * a + s * b)) / g if g > 0.0 else 0.0)
+    return out
+
+
+def front_stats(m, threshold):
+    """Summary of frontal zones: the peak gradient, the fraction of the
+    domain where |grad T| exceeds ``threshold``, and the mean frontogenesis
+    there (positive = fronts strengthening)."""
+    g = tracer_gradient(m)
+    fg = frontogenesis(m)
+    sel = [f for x, f in zip(g, fg) if x > threshold]
+    return {"grad_max": max(g),
+            "front_area": len(sel) / len(g),
+            "frontogenesis": (math.fsum(sel) / len(sel)) if sel else 0.0}
+
+
 def cell_velocity(m):
     """Velocity components interpolated to cell centres."""
     nx = m.nx
