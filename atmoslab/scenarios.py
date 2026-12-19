@@ -26,7 +26,7 @@ def balance_zonal_flow(m, u_of_row, h_south):
     eta_row[0] = h_south
     for j in range(1, ny):
         ua = 0.5 * (u_of_row[j] + u_of_row[j - 1])
-        eta_row[j] = eta_row[j - 1] - m.f * m.dy / m.g * ua
+        eta_row[j] = eta_row[j - 1] - m.coriolis(j * m.dy) * m.dy / m.g * ua
     for j in range(ny):
         for i in range(nx):
             c = j * nx + i

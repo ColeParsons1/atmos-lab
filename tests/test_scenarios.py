@@ -102,6 +102,27 @@ class GeostrophyTest(unittest.TestCase):
         self.assertGreater(vu, 100 * max(vb, 1e-6))
         self.assertGreater(vu, 1.0)
 
+    def test_beta_plane_balance_uses_local_coriolis(self):
+        # f varies by +-32% across the channel; the balanced jet must still be
+        # steady, and the geostrophic wind must use the local f
+        bal = scenarios.jet(nx=64, ny=32, perturb=False, beta=2e-11)
+        self.assertAlmostEqual(bal.coriolis(0.5 * 32 * bal.dy), 1e-4, places=18)
+        self.assertAlmostEqual(bal.coriolis(0.0), 1e-4 - 2e-11 * 16 * 5e4, places=18)
+        ug, _ = diag.geostrophic_wind(bal)
+        uc, _ = diag.cell_velocity(bal)
+        nx = bal.nx
+        a = [uc[c] for c in range(nx, len(uc) - nx)]
+        b = [ug[c] for c in range(nx, len(uc) - nx)]
+        self.assertGreater(diag.correlation(a, b), 0.99)
+        bal.run(200)
+        self.assertLess(max(abs(x) for x in bal.v), 0.05)
+        # the f-plane balance on a beta plane is wrong by up to 32%
+        off = scenarios.jet(nx=64, ny=32, perturb=False)
+        wrong = scenarios.jet(nx=64, ny=32, perturb=False, beta=2e-11)
+        wrong.h = list(off.h)
+        wrong.run(200)
+        self.assertGreater(max(abs(x) for x in wrong.v), 20 * max(abs(x) for x in bal.v))
+
     def test_dome_adjusts_to_anticyclone(self):
         m = scenarios.blob(nx=64, ny=32)
         m.run(400)  # about 1.4 days, several inertial periods

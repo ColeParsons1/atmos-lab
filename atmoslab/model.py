@@ -93,7 +93,7 @@ class ShallowWaterModel:
     def __init__(self, nx: int = 128, ny: int = 64, dx: float = 1.0e5,
                  dy: float = None, dt: float = 300.0, g: float = 9.81,
                  f: float = 1.0e-4, nu: float = 2.0e4, depth: float = 1500.0,
-                 advection: str = "upwind"):
+                 advection: str = "upwind", beta: float = 0.0):
         if advection not in ADVECTION_SCHEMES:
             raise ValueError("unknown advection scheme %r (choose from %s)"
                              % (advection, ", ".join(ADVECTION_SCHEMES)))
@@ -104,6 +104,8 @@ class ShallowWaterModel:
         self.dt = dt
         self.g = g
         self.f = f
+        self.beta = beta   # df/dy (1/(m s)); f = f + beta * (y - mid-channel)
+        self._fdt_key = None
         self.nu = nu
         self.mean_depth = depth
         n = nx * ny
@@ -121,6 +123,27 @@ class ShallowWaterModel:
         # periodic west/east neighbour of every cell (used by diagnostics)
         self.W = [j * nx + (i - 1) % nx for j in range(ny) for i in range(nx)]
         self.E = [j * nx + (i + 1) % nx for j in range(ny) for i in range(nx)]
+
+    def coriolis(self, y):
+        """Coriolis parameter at distance ``y`` (m) north of the southern wall
+        (beta plane centred on the middle of the channel)."""
+        return self.f + self.beta * (y - 0.5 * self.ny * self.dy)
+
+    def coriolis_rows(self):
+        """f at the cell-centre row of every cell (row-major, nx * ny values)."""
+        nx, dy = self.nx, self.dy
+        return [self.coriolis((j + 0.5) * dy) for j in range(self.ny) for _ in range(nx)]
+
+    def _fdt(self):
+        """Cached f*dt at u points (cell rows) and interior v faces."""
+        key = (self.f, self.beta, self.dt, self.dy)
+        if self._fdt_key != key:
+            nx, ny, dy, dt = self.nx, self.ny, self.dy, self.dt
+            self._fdt_u = [self.coriolis((j + 0.5) * dy) * dt
+                           for j in range(ny) for _ in range(nx)]
+            self._fdt_v = [self.coriolis(j * dy) * dt for j in range(1, ny) for _ in range(nx)]
+            self._fdt_key = key
+        return self._fdt_u, self._fdt_v
 
     def cell(self, i, j):
         return j * self.nx + i
@@ -182,7 +205,7 @@ class ShallowWaterModel:
 
     def _update_u(self, u, v, eta):
         nx = self.nx
-        dt, dx, dy, g, f, nu = self.dt, self.dx, self.dy, self.g, self.f, self.nu
+        dt, dx, dy, g, nu = self.dt, self.dx, self.dy, self.g, self.nu
         vS = v[:-nx]
         vN = v[nx:]
         vSW = shift_west(vS, nx)
@@ -196,29 +219,29 @@ class ShallowWaterModel:
         a_x = dt / dx
         a_y = dt / dy
         a_nu = nu * dt / (dx * dx)
-        fdt = f * dt
+        fdt = self._fdt()[0]
         va = [0.25 * (p + q + r + s) for p, q, r, s in zip(vS, vN, vSW, vNW)]
         if self.advection != "upwind":
             ax = limited_derivative(u, uW, uE, vl_slopes(u, uW, uE), nx, a_x, u, periodic=True)
             ay = limited_derivative(u, uS, uN, vl_slopes(u, uS, uN), nx, a_y, va, periodic=False)
             return [uc - a_x * uc * dx_ - a_y * vv * dy_
-                    + fdt * vv
+                    + fd * vv
                     - a_pg * (ec - ew)
                     + a_nu * (ue + uw + un + us - 4.0 * uc)
-                    for uc, dx_, dy_, uw, ue, un, us, ec, ew, vv in zip(
-                        u, ax, ay, uW, uE, uN, uS, eta, etaW, va)]
+                    for uc, dx_, dy_, uw, ue, un, us, ec, ew, vv, fd in zip(
+                        u, ax, ay, uW, uE, uN, uS, eta, etaW, va, fdt)]
         return [uc
                 - a_x * uc * ((uc - uw) if uc > 0.0 else (ue - uc))
                 - a_y * vv * ((uc - us) if vv > 0.0 else (un - uc))
-                + fdt * vv
+                + fd * vv
                 - a_pg * (ec - ew)
                 + a_nu * (ue + uw + un + us - 4.0 * uc)
-                for uc, uw, ue, un, us, ec, ew, vv in zip(
-                    u, uW, uE, uN, uS, eta, etaW, va)]
+                for uc, uw, ue, un, us, ec, ew, vv, fd in zip(
+                    u, uW, uE, uN, uS, eta, etaW, va, fdt)]
 
     def _update_v(self, u, v, eta):
         nx = self.nx
-        dt, dx, dy, g, f, nu = self.dt, self.dx, self.dy, self.g, self.f, self.nu
+        dt, dx, dy, g, nu = self.dt, self.dx, self.dy, self.g, self.nu
         # interior faces k = 0..nx*(ny-1)-1 sit between cell k (below) and k+nx (above)
         vi = v[nx:-nx]
         vN = v[2 * nx:]
@@ -236,28 +259,28 @@ class ShallowWaterModel:
         a_x = dt / dx
         a_y = dt / dy
         a_nu = nu * dt / (dx * dx)
-        fdt = f * dt
+        fdt = self._fdt()[1]
         if self.advection != "upwind":
             ax = limited_derivative(vi, vW, vE, vl_slopes(vi, vW, vE), nx, a_x, ua, periodic=True)
             # slopes on the full v array; the wall rows (always zero) get none
             sy = [0.0] * nx + vl_slopes(vi, vS, vN) + [0.0] * nx
             ay = limited_derivative(vi, vS, vN, sy, nx, a_y, vi, periodic=False, padded=True)
             new = [vc - a_x * uu * dx_ - a_y * vc * dy_
-                   - fdt * uu
+                   - fd * uu
                    - a_pg * (ea - eb)
                    + a_nu * (ve + vw + vn + vs - 4.0 * vc)
-                   for vc, dx_, dy_, vw, ve, vn, vs, uu, ea, eb in zip(
-                       vi, ax, ay, vW, vE, vN, vS, ua, e_above, e_below)]
+                   for vc, dx_, dy_, vw, ve, vn, vs, uu, ea, eb, fd in zip(
+                       vi, ax, ay, vW, vE, vN, vS, ua, e_above, e_below, fdt)]
             zeros = [0.0] * nx
             return zeros + new + zeros
         new = [vc
                - a_x * uu * ((vc - vw) if uu > 0.0 else (ve - vc))
                - a_y * vc * ((vc - vs) if vc > 0.0 else (vn - vc))
-               - fdt * uu
+               - fd * uu
                - a_pg * (ea - eb)
                + a_nu * (ve + vw + vn + vs - 4.0 * vc)
-               for vc, vw, ve, vn, vs, uu, ea, eb in zip(
-                   vi, vW, vE, vN, vS, ua, e_above, e_below)]
+               for vc, vw, ve, vn, vs, uu, ea, eb, fd in zip(
+                   vi, vW, vE, vN, vS, ua, e_above, e_below, fdt)]
         zeros = [0.0] * nx
         return zeros + new + zeros
 

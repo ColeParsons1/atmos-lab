@@ -71,7 +71,8 @@ energy partition and mass conservation.
 - **Model** (`atmoslab/model.py`)
   - prognostic depth `h` and winds `u`, `v` on a C-grid
   - pressure-gradient force from the free surface `h + b` (topography aware)
-  - f-plane Coriolis force (`f = 1e-4 s^-1` by default)
+  - f-plane Coriolis force (`f = 1e-4 s^-1` by default), or a beta plane
+    with `beta=` (f varies linearly north-south about mid-channel)
   - first-order upwind advection of momentum and of depth (mass fluxes)
   - weak Laplacian diffusion (free-slip at the walls)
   - flux-form continuity: total mass is conserved to round-off

@@ -94,8 +94,7 @@ def potential_vorticity(m):
     """Shallow-water potential vorticity q = (zeta + f) / h at cell centres
     (1/(m s)). In the inviscid equations q is carried with the flow, so its
     extremes cannot grow; dissipation can only smooth them."""
-    f = m.f
-    return [(z + f) / h for z, h in zip(vorticity(m), m.h)]
+    return [(z + f) / h for z, h, f in zip(vorticity(m), m.h, m.coriolis_rows())]
 
 
 def potential_enstrophy(m):
@@ -113,9 +112,9 @@ def geostrophic_wind(m):
     """
     nx, ny = m.nx, m.ny
     eta = m.surface()
-    k = m.g / m.f
     ug, vg = [], []
     for j in range(ny):
+        k = m.g / m.coriolis((j + 0.5) * m.dy)
         jn, js = min(j + 1, ny - 1), max(j - 1, 0)
         span = (jn - js) * m.dy
         for i in range(nx):
