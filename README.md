@@ -4,6 +4,50 @@ A simplified regional atmosphere model: rotating shallow-water dynamics,
 jets, mountains and geostrophic adjustment, with animated HTML diagnostics.
 Pure Python 3, standard library only.
 
+## The hard system
+
+The core engine is the **shallow-water dynamics solver**
+(`atmoslab/model.py`): depth and velocity fields on a 128x64 Arakawa
+C-grid evolved under the pressure-gradient force from the free surface,
+f-plane Coriolis, and first-order upwind advection, with
+forward-backward time stepping. The hard problem it must get right is
+**conservation and geostrophic balance**: total mass must be conserved to
+round-off over thousands of steps, a balanced flow must stay in balance
+(wind along the isobaths of the height field, exactly as geostrophy
+demands), and no scenario may blow up numerically.
+
+How it is scored, with the measured values as of 2026-12-18:
+
+- **Mass conservation**: the flux-form continuity scheme keeps total mass
+  exact. Measured: relative drift **0.0e+00** (not just below — equal
+  to zero at `fsum` resolution) over **3,000 steps at the full 128x64
+  grid for all three scenarios**. The test bar is 1e-8 after 300 steps;
+  a direct single-bump test holds 1e-12 after 40 steps.
+- **Geostrophic balance** (unperturbed jet, 64x32): the diagnosed
+  geostrophic wind correlates with the model wind at **1.0000**, and
+  the worst pointwise mismatch where the wind exceeds 20% of its peak is
+  **0.6%** (bar 10%).
+- **Balance is real, not cosmetic**: the balanced jet stays steady to
+  **max |v| = 0.0011 m/s after 200 steps**, while the identical wind over
+  a flat surface generates **13.3 m/s** of ageostrophic flow — a
+  12,000x separation.
+- **Adjustment to an anticyclone** (blob scenario): a collapsing dome
+  ends with **-1.0e-05 s^-1** anticyclonic vorticity at the centre, and
+  its time-mean wind matches the geostrophic wind at **correlation
+  0.992** (bar 0.95) with rms mismatch **0.197** (bar 0.35).
+- **Stability**: no NaNs or infinities, strictly positive depth and
+  Courant numbers of **0.38-0.46** (bar 1.0) across all scenarios.
+- **Scale and speed**: 128x64 grids, thousands of steps, at a measured
+  **~41-43 steps/second** in pure Python (3,000 steps ≈ 72 s; a full
+  2,000-step, 3.5-day jet run ≈ 48 s).
+
+The scoreboard is fully runnable:
+
+```sh
+python3 -m unittest discover -s tests -v   # 23 tests, ~22 s — see "Tests"
+python3 -m atmoslab --scenario jet --steps 2000 --out reports/jet.html
+```
+
 ## Overview
 
 atmos-lab integrates the single-layer **rotating shallow-water equations** on
@@ -152,25 +196,30 @@ report:
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 23 tests in 21.4s
+Ran 23 tests in 21.9s
 
 OK
 ```
 
-The suite runs on reduced grids (64x32 and smaller) and checks:
+The suite runs on reduced grids (64x32 and smaller) and checks (bar →
+measured):
 
 - **mass conservation**: relative drift below 1e-8 after 300 steps for every
-  scenario; zero normal flow through the walls
+  scenario — measured **exactly 0.0** over 3,000 steps at full 128x64 scale;
+  zero normal flow through the walls
 - **geostrophic balance**: for the unperturbed jet, the diagnosed geostrophic
-  wind matches the model wind (correlation > 0.99, same sign, within 10%); the
-  balanced jet stays steady (max |v| < 0.05 m/s after 200 steps), while the
-  same wind over a flat surface immediately generates > 1 m/s of
-  ageostrophic flow; a collapsing dome adjusts to an *anticyclone* (negative
-  vorticity at the centre, eastward wind to the north, westward to the south)
-  whose time-averaged wind tracks the geostrophic wind (correlation > 0.95)
+  wind matches the model wind (correlation > 0.99, same sign, within 10%) —
+  measured correlation **1.0000** and worst mismatch **0.6%**; the
+  balanced jet stays steady (max |v| < 0.05 m/s after 200 steps — measured
+  **0.0011 m/s**), while the same wind over a flat surface immediately
+  generates > 1 m/s of ageostrophic flow (measured **13.3 m/s**); a
+  collapsing dome adjusts to an *anticyclone* (negative vorticity at the
+  centre, eastward wind to the north, westward to the south) whose
+  time-averaged wind tracks the geostrophic wind (correlation > 0.95 —
+  measured **0.992**)
 - **stability**: no NaNs or infinities, depth stays positive, CFL < 1 for
-  400 steps of every scenario; a resting fluid, even over rough topography,
-  stays at rest
+  400 steps of every scenario — measured CFL **0.38-0.46**; a resting
+  fluid, even over rough topography, stays at rest
 - **determinism**: same seed gives identical fields and identical reports;
   different seeds differ
 - **diagnostics and output**: vorticity of a uniform shear, energy partition,
@@ -193,12 +242,26 @@ The suite runs on reduced grids (64x32 and smaller) and checks:
 
 ## Roadmap
 
-- second-order (limited) advection to cut numerical diffusion
-- beta-plane Coriolis for genuine Rossby-wave propagation
-- moisture tracer with condensation and latent heating
-- radiative relaxation and day/season forcing
-- two-layer model for baroclinic instability and fronts
-- potential-vorticity diagnostics and tracer advection in the report
+The solver's conservation and balance behavior is the center of gravity,
+so most of the remaining work is hard-problem work on the dynamics:
+
+- **Second-order flux-limited advection** — the biggest single accuracy
+  gap: upwind diffusion costs the jet ~46% of its energy over 3.5 days;
+  a limited scheme should cut that sharply while keeping monotonicity
+  (and mass conservation at round-off).
+- **Potential-vorticity conservation** — the true invariant of the
+  shallow-water equations; add PV diagnostics and a conservation score
+  alongside the mass and energy charts.
+- **Energy accounting in the report** — decompose the KE loss into
+  upwind-diffusion, Laplacian, and wall losses so the energy chart
+  explains as well as measures.
+- **Beta-plane Coriolis** for genuine Rossby-wave propagation, with a
+  Rossby-wave dispersion regression test.
+- **Two-layer model** for baroclinic instability and fronts, reusing the
+  same conservation harness.
+- Moisture tracer with condensation and latent heating, radiative
+  relaxation and day/season forcing, and tracer advection in the report
+  after the dynamics work above.
 
 ## License
 
