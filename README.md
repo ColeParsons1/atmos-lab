@@ -44,7 +44,7 @@ How it is scored, with the measured values as of 2026-12-18:
 The scoreboard is fully runnable:
 
 ```sh
-python3 -m unittest discover -s tests -v   # 23 tests, ~22 s — see "Tests"
+python3 -m unittest discover -s tests -v   # 49 tests, ~66 s — see "Tests"
 python3 -m atmoslab --scenario jet --steps 2000 --out reports/jet.html
 ```
 
@@ -126,16 +126,17 @@ energy partition and mass conservation.
 ```
 $ python3 -m atmoslab --scenario jet --steps 2000 --out reports/jet.html
 atmos-lab: scenario=jet grid=128x64 steps=2000 (Perturbed geostrophic jet meandering into troughs and ridges)
-  step   250  day  0.43  max wind  39.5 m/s  KE 5.948e+18 J  mass drift +0.0e+00  (6.0s)
-  step   500  day  0.87  max wind  32.6 m/s  KE 5.309e+18 J  mass drift +0.0e+00  (12.0s)
-  step   750  day  1.30  max wind  29.6 m/s  KE 4.935e+18 J  mass drift +0.0e+00  (18.0s)
-  step  1000  day  1.74  max wind  27.4 m/s  KE 4.532e+18 J  mass drift +0.0e+00  (24.0s)
-  step  1250  day  2.17  max wind  26.5 m/s  KE 4.214e+18 J  mass drift +0.0e+00  (30.0s)
-  step  1500  day  2.60  max wind  26.9 m/s  KE 4.040e+18 J  mass drift +0.0e+00  (36.0s)
-  step  1750  day  3.04  max wind  26.5 m/s  KE 3.769e+18 J  mass drift +0.0e+00  (42.0s)
-  step  2000  day  3.47  max wind  26.0 m/s  KE 3.580e+18 J  mass drift +0.0e+00  (48.1s)
+  step   250  day  0.43  max wind  39.5 m/s  KE 5.948e+18 J  mass drift +0.0e+00  (6.8s)
+  step   500  day  0.87  max wind  32.6 m/s  KE 5.309e+18 J  mass drift +0.0e+00  (13.7s)
+  step   750  day  1.30  max wind  29.6 m/s  KE 4.935e+18 J  mass drift +0.0e+00  (21.2s)
+  step  1000  day  1.74  max wind  27.4 m/s  KE 4.532e+18 J  mass drift +0.0e+00  (28.5s)
+  step  1250  day  2.17  max wind  26.5 m/s  KE 4.214e+18 J  mass drift +0.0e+00  (35.6s)
+  step  1500  day  2.60  max wind  26.9 m/s  KE 4.040e+18 J  mass drift +0.0e+00  (42.6s)
+  step  1750  day  3.04  max wind  26.5 m/s  KE 3.769e+18 J  mass drift +0.0e+00  (49.6s)
+  step  2000  day  3.47  max wind  26.0 m/s  KE 3.580e+18 J  mass drift +0.0e+00  (57.3s)
+advection: upwind
 energy 1.0457e+19 -> 5.5938e+18 J (-46.51%), max |mass drift| 0.0e+00
-wrote reports/jet.html (1133 KB, 81 frames) in 48.1s
+wrote reports/jet.html (1138 KB, 81 frames) in 57.3s
 ```
 
 The other scenarios:
@@ -144,12 +145,12 @@ The other scenarios:
 $ python3 -m atmoslab --scenario mountain --steps 2000 --out reports/mountain.html
 ...
 energy 1.3028e+19 -> 1.2630e+19 J (-3.06%), max |mass drift| 0.0e+00
-wrote reports/mountain.html (1133 KB, 81 frames) in 49.2s
+wrote reports/mountain.html (1138 KB, 81 frames) in 57.3s
 
 $ python3 -m atmoslab --scenario blob --steps 2000 --out reports/blob.html
 ...
 energy 2.3413e+17 -> 1.9083e+17 J (-18.49%), max |mass drift| 0.0e+00
-wrote reports/blob.html (1133 KB, 81 frames) in 49.1s
+wrote reports/blob.html (1138 KB, 81 frames) in 57.4s
 ```
 
 ```
@@ -257,7 +258,7 @@ report:
 ```
 $ python3 -m unittest discover -s tests -v
 ...
-Ran 23 tests in 21.9s
+Ran 49 tests in 65.8s
 
 OK
 ```
@@ -306,18 +307,19 @@ measured):
 The solver's conservation and balance behavior is the center of gravity,
 so most of the remaining work is hard-problem work on the dynamics:
 
-- **Second-order flux-limited advection** — the biggest single accuracy
-  gap: upwind diffusion costs the jet ~46% of its energy over 3.5 days;
-  a limited scheme should cut that sharply while keeping monotonicity
-  (and mass conservation at round-off).
-- **Potential-vorticity conservation** — the true invariant of the
-  shallow-water equations; add PV diagnostics and a conservation score
-  alongside the mass and energy charts.
-- **Energy accounting in the report** — decompose the KE loss into
-  upwind-diffusion, Laplacian, and wall losses so the energy chart
-  explains as well as measures.
-- **Two-layer model** for baroclinic instability and fronts, reusing the
-  same conservation harness.
+- Done: van Leer flux-limited advection (`--advection vanleer`: jet
+  energy loss over 3.5 days 46.5% -> 11.4%), PV and potential-enstrophy
+  diagnostics with a report chart, viscous vs advective energy accounting,
+  beta-plane Coriolis with a Rossby dispersion test, and a passive-tracer
+  `front` scenario with frontogenesis diagnostics.
+- The regenerated jet report shows why: of its 46.51% energy loss only
+  0.45% is the explicit Laplacian viscosity; 46.06% is upwind advection
+  and time stepping.
+- **Make van Leer the default** once the balance and adjustment scores
+  above are re-measured with it (it costs about 2x per step).
+- **Two-layer model** for baroclinic instability and dynamically active
+  fronts: the `front` tracer becomes the interface/temperature, reusing
+  the same conservation harness and front diagnostics.
 - Moisture tracer with condensation and latent heating, radiative
   relaxation and day/season forcing, and tracer advection in the report
   after the dynamics work above.
