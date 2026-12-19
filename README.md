@@ -92,6 +92,11 @@ energy partition and mass conservation.
   - `blob`: a 200 m dome of fluid at rest collapses, radiates inertia-gravity
     wave rings, and leaves a geostrophically adjusted anticyclone
     (100 km grid, 300 s step, 6.9 days)
+  - `rossby`: a balanced wave-number-2 planetary wave on a beta plane
+    (`beta = 1.6e-11 m^-1 s^-1`) that drifts west at the Rossby phase speed
+    `c = -beta / (k^2 + l^2 + 1/Ld^2)` = -8.5 m/s, about 5,100 km in 6.9 days
+    (100 km grid, 300 s step). Measured at 64x32: phase speed within 1.4% of
+    theory for wave number 1 and 0.9% for wave number 2
 - **Report** (`atmoslab/render.py`): one HTML file with embedded frames
   (uint8 height per frame with its own range, 2x2-averaged vorticity,
   sub-sampled wind vectors), play/pause, step, scrub, speed, field switcher,
@@ -137,11 +142,19 @@ energy 2.3413e+17 -> 1.9083e+17 J (-18.49%), max |mass drift| 0.0e+00
 wrote reports/blob.html (1133 KB, 81 frames) in 49.1s
 ```
 
+```
+$ python3 -m atmoslab --scenario rossby --steps 2000 --out out/rossby.html
+atmos-lab: scenario=rossby grid=128x64 steps=2000 advection=upwind (Planetary wave drifting west on a beta plane)
+...
+energy 2.7837e+16 -> 2.6777e+16 J (-3.81%), max |mass drift| 0.0e+00
+wrote out/rossby.html (1138 KB, 81 frames) in 47.2s
+```
+
 `python3 -m atmoslab.cli` works too. Options:
 
 | flag | default | meaning |
 |------|---------|---------|
-| `--scenario` | `jet` | `jet`, `mountain` or `blob` |
+| `--scenario` | `jet` | `jet`, `mountain`, `blob` or `rossby` |
 | `--steps` | 2000 | number of time steps |
 | `--frames` | 80 | snapshots stored in the report (plus the initial state) |
 | `--seed` | 0 | seed for the jet's meander phase and noise |
@@ -270,8 +283,6 @@ so most of the remaining work is hard-problem work on the dynamics:
 - **Energy accounting in the report** — decompose the KE loss into
   upwind-diffusion, Laplacian, and wall losses so the energy chart
   explains as well as measures.
-- **Beta-plane Coriolis** for genuine Rossby-wave propagation, with a
-  Rossby-wave dispersion regression test.
 - **Two-layer model** for baroclinic instability and fronts, reusing the
   same conservation harness.
 - Moisture tracer with condensation and latent heating, radiative

@@ -128,10 +128,50 @@ def blob(nx=128, ny=64, seed=0, amplitude=200.0, radius_km=900.0, **kw):
     return m
 
 
+def rossby_phase_speed(m, wavenumber=1):
+    """Linear Rossby-wave phase speed (m/s, negative = westward) of the
+    channel's gravest meridional mode with ``wavenumber`` waves around the
+    domain: c = -beta / (k^2 + l^2 + 1 / Ld^2), Ld = sqrt(g H) / f."""
+    k = 2 * math.pi * wavenumber / (m.nx * m.dx)
+    l = math.pi / (m.ny * m.dy)
+    return -m.beta / (k * k + l * l + m.f * m.f / (m.g * m.mean_depth))
+
+
+def rossby(nx=128, ny=64, seed=0, amplitude=10.0, wavenumber=2, **kw):
+    """A geostrophically balanced planetary (Rossby) wave on a beta plane.
+
+    Surface height eta = A sin(k x) sin(pi y / Ly) with the matching
+    geostrophic wind; beta defaults to 1.6e-11 1/(m s) (mid-latitudes). The
+    pattern drifts west at close to :func:`rossby_phase_speed`, slower for
+    longer meridional and zonal scales, with no forcing at all.
+    """
+    kw.setdefault("beta", 1.6e-11)
+    m = ShallowWaterModel(nx, ny, **kw)
+    k = 2 * math.pi * wavenumber / (nx * m.dx)
+    Ly = ny * m.dy
+    l = math.pi / Ly
+    gf = m.g / m.f
+    for j in range(ny):
+        yc = (j + 0.5) * m.dy
+        for i in range(nx):
+            c = j * nx + i
+            m.h[c] = m.mean_depth + amplitude * math.sin(k * (i + 0.5) * m.dx) * math.sin(l * yc)
+            # u = -(g/f) d(eta)/dy at the west face
+            m.u[c] = -gf * amplitude * math.sin(k * i * m.dx) * l * math.cos(l * yc)
+    for j in range(1, ny):
+        for i in range(nx):
+            # v = (g/f) d(eta)/dx at the south face
+            m.v[j * nx + i] = (gf * amplitude * k * math.cos(k * (i + 0.5) * m.dx)
+                               * math.sin(l * j * m.dy))
+    m.scenario = "rossby"
+    return m
+
+
 SCENARIOS = {
     "jet": (jet, "Perturbed geostrophic jet meandering into troughs and ridges"),
     "mountain": (mountain, "Balanced westerly flow over an isolated Gaussian mountain"),
     "blob": (blob, "Dense fluid dome collapsing into gravity waves and an anticyclone"),
+    "rossby": (rossby, "Planetary wave drifting west on a beta plane"),
 }
 
 

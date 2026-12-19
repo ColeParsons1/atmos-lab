@@ -151,6 +151,36 @@ class GeostrophyTest(unittest.TestCase):
         self.assertLess(err, 0.35)
 
 
+class RossbyWaveTest(unittest.TestCase):
+    @staticmethod
+    def phase(m, w):
+        """Phase of zonal wavenumber w of the surface along the middle row."""
+        j, k = m.ny // 2, 2 * math.pi * w / m.nx
+        row = m.h[j * m.nx:(j + 1) * m.nx]
+        a = sum(x * math.sin(k * (i + 0.5)) for i, x in enumerate(row))
+        b = sum(x * math.cos(k * (i + 0.5)) for i, x in enumerate(row))
+        return math.atan2(b, a)
+
+    def test_phase_speed_matches_dispersion_relation(self):
+        speeds = {}
+        for w in (1, 2):
+            m = scenarios.make("rossby", nx=64, ny=32, wavenumber=w)
+            theory = scenarios.rossby_phase_speed(m, w)
+            p0 = self.phase(m, w)
+            m.run(400)
+            dp = (self.phase(m, w) - p0 + math.pi) % (2 * math.pi) - math.pi
+            speeds[w] = -dp / (2 * math.pi * w / (m.nx * m.dx) * m.time)
+            self.assertLess(speeds[w], 0.0)                      # westward
+            self.assertLess(abs(speeds[w] / theory - 1), 0.05, (w, speeds[w], theory))
+        self.assertGreater(abs(speeds[1]), 1.8 * abs(speeds[2]))  # dispersive
+
+    def test_no_drift_without_beta(self):
+        m = scenarios.make("rossby", nx=64, ny=32, beta=0.0)
+        p0 = self.phase(m, 2)
+        m.run(200)
+        self.assertLess(abs(self.phase(m, 2) - p0), 0.02)
+
+
 class DiagnosticsTest(unittest.TestCase):
     def test_energy_components(self):
         m = scenarios.blob(nx=32, ny=16)
