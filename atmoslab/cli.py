@@ -16,9 +16,11 @@ from .render import Recorder, write_report
 
 def run(scenario="jet", steps=2000, frames=80, seed=0, nx=128, ny=64,
         dt=None, progress=None):
-    """Run a scenario, recording about ``frames`` snapshots. Returns (model, recorder)."""
+    """Run a scenario, recording at most ``frames`` snapshots after the
+    starting state (the last step is always recorded). Returns (model, recorder)."""
     model = scenarios.make(scenario, nx=nx, ny=ny, seed=seed, dt=dt)
-    every = max(1, steps // max(1, frames))
+    frames = max(1, frames)
+    every = max(1, -(-steps // frames))   # ceiling, so frames is an upper bound
     rec = Recorder(model)
     for k in range(1, steps + 1):
         model.step()

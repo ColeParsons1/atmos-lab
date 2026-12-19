@@ -59,6 +59,13 @@ class RenderTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_frame_count_never_exceeds_request(self):
+        # 10 steps into 4 frames used to record every 2nd step: 5 snapshots
+        for steps, frames in ((10, 4), (7, 3), (100, 80), (5, 5), (3, 10)):
+            rec = run("blob", steps=steps, frames=frames, nx=16, ny=8)[1]
+            self.assertLessEqual(len(rec.stats) - 1, frames, (steps, frames))
+            self.assertEqual(rec.stats[-1]["t"], steps * 300.0)
+
     def test_report_deterministic(self):
         meta = {"scenario": "jet", "description": "d", "steps": 20, "dt": 150.0,
                 "dx": 5e4, "f": 1e-4, "g": 9.81}
