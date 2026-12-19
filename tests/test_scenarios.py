@@ -141,6 +141,23 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertGreater(e2["kinetic"], 0.0)
         self.assertLess(e2["total"], e["total"] * 1.01)  # no spurious energy source
 
+    def test_limited_advection_dissipates_far_less(self):
+        # a collapsing dome's gravity waves lose ~6% of the energy to upwind
+        # diffusion in 200 steps; the van Leer scheme keeps all but ~0.5%
+        loss = {}
+        for adv in ("upwind", "vanleer"):
+            m = scenarios.make("blob", nx=48, ny=24, advection=adv)
+            e0 = diag.energy(m)["total"]
+            m.run(200)
+            loss[adv] = 1.0 - diag.energy(m)["total"] / e0
+        self.assertGreater(loss["vanleer"], 0.0)       # still dissipative
+        self.assertLess(loss["vanleer"], 0.2 * loss["upwind"])
+
+    def test_limited_advection_keeps_balanced_jet_steady(self):
+        m = scenarios.jet(nx=64, ny=32, perturb=False, advection="vanleer")
+        m.run(200)
+        self.assertLess(max(abs(x) for x in m.v), 0.05)
+
     def test_unknown_scenario(self):
         with self.assertRaises(ValueError):
             scenarios.make("hurricane")

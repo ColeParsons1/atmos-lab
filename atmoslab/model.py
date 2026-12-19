@@ -32,6 +32,7 @@ steps per second.
 from __future__ import annotations
 
 import math
+from operator import sub
 
 
 def shift_west(a, nx):
@@ -57,15 +58,32 @@ def shift_east(a, nx):
 def vl_slopes(a, lo, hi):
     """Van Leer limited slopes from backward (``a - lo``) and forward
     (``hi - a``) differences: their harmonic mean when they agree in sign,
-    zero at extrema. Written without branches so it stays a fast
-    comprehension; the tiny constant only matters when both differences are
-    zero, where the slope is zero anyway."""
-    out = []
-    for c, l, r in zip(a, lo, hi):
-        d1 = c - l
-        d2 = r - c
-        out.append((d1 * abs(d2) + d2 * abs(d1)) / (abs(d1) + abs(d2) + 1e-300))
-    return out
+    zero at extrema (where their product is not positive)."""
+    return [2.0 * p / (d1 + d2) if (p := d1 * d2) > 0.0 else 0.0
+            for d1, d2 in zip(map(sub, a, lo), map(sub, hi, a))]
+
+
+def limited_derivative(q, qlo, qhi, slope, nx, k, vel, periodic, padded=False):
+    """Flux-limited upwind difference of ``q`` along one axis (in units of
+    q, i.e. not yet divided by the grid spacing).
+
+    For an advecting velocity ``a > 0`` this is
+    ``(q - qlo) + c * (s - s_lo)`` with ``c = (1 - k*a) / 2``, and the mirror
+    image for ``a < 0``: the difference of MUSCL face values reconstructed
+    from the upwind side. ``slope`` holds the limited slope of every point;
+    along x the neighbours' slopes are periodic shifts, along y they are the
+    rows above/below, repeated at the domain edges (zero-gradient). With
+    ``padded`` the slope array already has one extra row on each side.
+    """
+    if periodic:
+        s, slo, shi = slope, shift_west(slope, nx), shift_east(slope, nx)
+    elif padded:
+        s, slo, shi = slope[nx:-nx], slope[:-2 * nx], slope[2 * nx:]
+    else:
+        s, slo, shi = slope, slope[:nx] + slope[:-nx], slope[nx:] + slope[-nx:]
+    return [((c - lo) + 0.5 * (1.0 - k * a) * (sc - sl)) if a > 0.0
+            else ((hi - c) - 0.5 * (1.0 + k * a) * (sh - sc))
+            for c, lo, hi, sc, sl, sh, a in zip(q, qlo, qhi, s, slo, shi, vel)]
 
 
 ADVECTION_SCHEMES = ("upwind", "vanleer")
@@ -180,6 +198,15 @@ class ShallowWaterModel:
         a_nu = nu * dt / (dx * dx)
         fdt = f * dt
         va = [0.25 * (p + q + r + s) for p, q, r, s in zip(vS, vN, vSW, vNW)]
+        if self.advection != "upwind":
+            ax = limited_derivative(u, uW, uE, vl_slopes(u, uW, uE), nx, a_x, u, periodic=True)
+            ay = limited_derivative(u, uS, uN, vl_slopes(u, uS, uN), nx, a_y, va, periodic=False)
+            return [uc - a_x * uc * dx_ - a_y * vv * dy_
+                    + fdt * vv
+                    - a_pg * (ec - ew)
+                    + a_nu * (ue + uw + un + us - 4.0 * uc)
+                    for uc, dx_, dy_, uw, ue, un, us, ec, ew, vv in zip(
+                        u, ax, ay, uW, uE, uN, uS, eta, etaW, va)]
         return [uc
                 - a_x * uc * ((uc - uw) if uc > 0.0 else (ue - uc))
                 - a_y * vv * ((uc - us) if vv > 0.0 else (un - uc))
@@ -210,6 +237,19 @@ class ShallowWaterModel:
         a_y = dt / dy
         a_nu = nu * dt / (dx * dx)
         fdt = f * dt
+        if self.advection != "upwind":
+            ax = limited_derivative(vi, vW, vE, vl_slopes(vi, vW, vE), nx, a_x, ua, periodic=True)
+            # slopes on the full v array; the wall rows (always zero) get none
+            sy = [0.0] * nx + vl_slopes(vi, vS, vN) + [0.0] * nx
+            ay = limited_derivative(vi, vS, vN, sy, nx, a_y, vi, periodic=False, padded=True)
+            new = [vc - a_x * uu * dx_ - a_y * vc * dy_
+                   - fdt * uu
+                   - a_pg * (ea - eb)
+                   + a_nu * (ve + vw + vn + vs - 4.0 * vc)
+                   for vc, dx_, dy_, vw, ve, vn, vs, uu, ea, eb in zip(
+                       vi, ax, ay, vW, vE, vN, vS, ua, e_above, e_below)]
+            zeros = [0.0] * nx
+            return zeros + new + zeros
         new = [vc
                - a_x * uu * ((vc - vw) if uu > 0.0 else (ve - vc))
                - a_y * vc * ((vc - vs) if vc > 0.0 else (vn - vc))
