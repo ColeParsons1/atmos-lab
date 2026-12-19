@@ -78,6 +78,17 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(cm.exception.code, 2, bad)
             self.assertIn(bad[0], err.getvalue())
 
+    def test_unstable_time_step_is_refused_up_front(self):
+        with self.assertRaises(ValueError) as cm:
+            run("blob", steps=5, frames=1, nx=16, ny=8, dt=3000.0)
+        self.assertIn("Courant number", str(cm.exception))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = main(["--scenario", "blob", "--dt", "3000", "--nx", "16", "--ny", "8",
+                         "--out", os.devnull])
+        self.assertEqual(code, 1)
+        self.assertIn("try --dt", err.getvalue())
+
     def test_report_deterministic(self):
         meta = {"scenario": "jet", "description": "d", "steps": 20, "dt": 150.0,
                 "dx": 5e4, "f": 1e-4, "g": 9.81}

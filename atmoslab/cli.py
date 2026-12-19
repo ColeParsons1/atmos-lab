@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 import time
@@ -21,12 +22,19 @@ def run(scenario="jet", steps=2000, frames=80, seed=0, nx=128, ny=64,
     model = scenarios.make(scenario, nx=nx, ny=ny, seed=seed, dt=dt)
     frames = max(1, frames)
     every = max(1, -(-steps // frames))   # ceiling, so frames is an upper bound
+    c0 = model.cfl()
+    if c0 >= 1.0:
+        raise ValueError("time step %g s is unstable: the starting Courant number is %.2f "
+                         "(must be below 1); try --dt %g or less"
+                         % (model.dt, c0, math.floor(0.5 * model.dt / c0)))
     rec = Recorder(model)
     for k in range(1, steps + 1):
         model.step()
         if k % every == 0 or k == steps:
-            if model.has_nan():
-                raise FloatingPointError("model blew up at step %d" % k)
+            if model.has_nan() or model.cfl() > 2.0:
+                raise FloatingPointError(
+                    "numerical instability at step %d (Courant number %s); "
+                    "try a smaller --dt" % (k, "nan" if model.has_nan() else "%.3g" % model.cfl()))
             rec.capture(model)
             if progress:
                 progress(model, rec)
@@ -91,8 +99,12 @@ def main(argv=None):
     desc = scenarios.SCENARIOS[args.scenario][1]
     print("atmos-lab: scenario=%s grid=%dx%d steps=%d (%s)"
           % (args.scenario, args.nx, args.ny, args.steps, desc))
-    model, rec = run(args.scenario, args.steps, args.frames, args.seed,
-                     args.nx, args.ny, args.dt, progress)
+    try:
+        model, rec = run(args.scenario, args.steps, args.frames, args.seed,
+                         args.nx, args.ny, args.dt, progress)
+    except (ValueError, FloatingPointError) as exc:
+        print("atmoslab: error: %s" % exc, file=sys.stderr)
+        return 1
     wall = time.time() - t0
     meta = {"scenario": args.scenario, "description": desc, "steps": args.steps,
             "dt": model.dt, "dx": model.dx, "f": model.f, "g": model.g,
