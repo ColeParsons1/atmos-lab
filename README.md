@@ -146,6 +146,7 @@ wrote reports/blob.html (1133 KB, 81 frames) in 49.1s
 | `--seed` | 0 | seed for the jet's meander phase and noise |
 | `--nx`, `--ny` | 128, 64 | grid size |
 | `--dt` | per scenario | time step in seconds (150 for `jet`, 300 otherwise) |
+| `--advection` | `upwind` | `upwind` (first order) or `vanleer` (flux-limited, second order) |
 | `--out` | `report.html` | output path (directories are created) |
 
 The reported mass drift is `(M - M0) / M0`, with each total summed by
@@ -153,6 +154,19 @@ The reported mass drift is `(M - M0) / M0`, with each total summed by
 Energy is not conserved: first-order upwind advection is diffusive, and the
 jet loses about half its energy over 3.5 days. That is the price of a cheap,
 monotone, very stable scheme.
+
+`--advection vanleer` switches depth and momentum advection to a MUSCL
+scheme with van Leer limited slopes (still one flux per face, so mass stays
+exact). It costs about 2x the time per step and keeps far more energy:
+
+```
+$ python3 -m atmoslab --scenario blob --steps 500 --out out/blob-upwind.html
+...
+energy 2.3413e+17 -> 2.1976e+17 J (-6.14%), max |mass drift| 0.0e+00
+$ python3 -m atmoslab --scenario blob --steps 500 --advection vanleer --out out/blob-vanleer.html
+...
+energy 2.3413e+17 -> 2.3084e+17 J (-1.40%), max |mass drift| 0.0e+00
+```
 
 ### Library use
 

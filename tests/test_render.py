@@ -68,10 +68,28 @@ class RenderTest(unittest.TestCase):
             self.assertLessEqual(len(rec.stats) - 1, frames, (steps, frames))
             self.assertEqual(rec.stats[-1]["t"], steps * 300.0)
 
+    def test_cli_advection_flag_reaches_model_and_report(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            out = os.path.join(tmp, "vl.html")
+            with contextlib.redirect_stdout(io.StringIO()) as log:
+                main(["--scenario", "blob", "--steps", "20", "--frames", "2", "--nx", "16",
+                      "--ny", "8", "--advection", "vanleer", "--out", out, "--quiet"])
+            self.assertIn("advection=vanleer", log.getvalue())
+            with open(out, encoding="utf-8") as fh:
+                html = fh.read()
+            self.assertEqual(payload(html)["advection"], "vanleer")
+            self.assertIn('<td class="v">vanleer</td>', html)
+        finally:
+            shutil.rmtree(tmp)
+        self.assertEqual(run("blob", steps=2, frames=1, nx=16, ny=8,
+                             advection="vanleer")[0].advection, "vanleer")
+
     def test_cli_rejects_bad_arguments(self):
         for bad in (["--steps", "0"], ["--steps", "-5"], ["--frames", "0"],
                     ["--nx", "4"], ["--ny", "0"], ["--nx", "abc"],
-                    ["--dt", "0"], ["--dt", "-10"], ["--dt", "nan"]):
+                    ["--dt", "0"], ["--dt", "-10"], ["--dt", "nan"],
+                    ["--advection", "spectral"]):
             err = io.StringIO()
             with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as cm:
                 main(["--scenario", "blob", "--out", os.devnull] + bad)

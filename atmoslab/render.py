@@ -185,6 +185,7 @@ def build_report(recorder, meta):
     summary_rows = [
         ("simulated time", "%.2f days" % (st[-1]["t"] / 86400.0)),
         ("steps / dt", "%d / %g s" % (meta["steps"], meta["dt"])),
+        ("advection", meta.get("advection", "upwind")),
         ("max |mass drift|", "%.2e" % max(abs(s["mass_drift"]) for s in st)),
         ("energy change", "%+.2f %%" % (100 * (st[-1]["energy"] / st[0]["energy"] - 1))),
         ("peak wind", "%.1f m/s" % max(s["max_speed"] for s in st)),
