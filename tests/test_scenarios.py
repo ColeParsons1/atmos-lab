@@ -174,6 +174,24 @@ class DiagnosticsTest(unittest.TestCase):
         m.run(200)
         self.assertLess(max(abs(x) for x in m.v), 0.05)
 
+    def test_laplacian_dissipation_accounts_for_viscous_decay(self):
+        # A 1 m dome makes winds so weak that advection hardly dissipates;
+        # with strong viscosity the integrated Laplacian loss must explain
+        # most of the energy decay, and with nu = 0 it must be zero.
+        m = scenarios.blob(nx=32, ny=16, amplitude=1.0, nu=2e5)
+        e0 = diag.energy(m)["total"]
+        acc, r0 = 0.0, diag.laplacian_dissipation(m)
+        for _ in range(200):
+            m.step()
+            r1 = diag.laplacian_dissipation(m)
+            acc += 0.5 * (r0 + r1) * m.dt
+            r0 = r1
+        lost = diag.energy(m)["total"] - e0
+        self.assertLess(acc, 0.0)
+        self.assertGreater(acc / lost, 0.75)
+        self.assertLess(acc / lost, 1.0)
+        self.assertEqual(diag.laplacian_dissipation(scenarios.blob(nx=16, ny=8, nu=0.0)), 0.0)
+
     def test_unknown_scenario(self):
         with self.assertRaises(ValueError):
             scenarios.make("hurricane")

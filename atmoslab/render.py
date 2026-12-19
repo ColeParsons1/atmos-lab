@@ -25,6 +25,10 @@ class Recorder:
         self.quivers = []
         self.stats = []
         self.mass0 = diagnostics.total_mass(model)
+        # running time integral of the Laplacian-viscosity energy loss
+        # (trapezoid rule between snapshots)
+        self.visc_loss = 0.0
+        self._visc_rate = None
         self.capture(model)
 
     def capture(self, m):
@@ -49,6 +53,11 @@ class Recorder:
         self.quivers.append(q)
         st = diagnostics.summary(m)
         st["mass_drift"] = (st["mass"] - self.mass0) / self.mass0
+        rate = diagnostics.laplacian_dissipation(m)
+        if self._visc_rate is not None:
+            self.visc_loss += 0.5 * (rate + self._visc_rate[0]) * (m.time - self._visc_rate[1])
+        self._visc_rate = (rate, m.time)
+        st["visc_loss"] = self.visc_loss
         self.stats.append(st)
 
     # ---------------------------------------------------------- encoding
@@ -138,16 +147,17 @@ def svg_line_chart(series, xs, title, x_label, width=640, height=220,
     if zero_line and lo < 0 < hi:
         out.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" class="zero"/>'
                    % (ml, ml + pw, Y(0), Y(0)))
-    lx = ml + pw
     for label, colour, vals in reversed(series):
         pts = " ".join("%.1f,%.1f" % (X(x), Y(y)) for x, y in zip(xs, vals))
         out.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="1.8"/>'
                    % (pts, colour))
-    for n, (label, colour, vals) in enumerate(series):
+    lx = ml + 8
+    for label, colour, vals in series:
         out.append('<rect x="%d" y="%d" width="10" height="10" fill="%s"/>'
-                   % (ml + 8 + 150 * n, mt + 6, colour))
+                   % (lx, mt + 6, colour))
         out.append('<text x="%d" y="%d" class="lg">%s</text>'
-                   % (ml + 22 + 150 * n, mt + 15, label))
+                   % (lx + 14, mt + 15, label))
+        lx += 14 + 6 * len(label) + 18   # ~6 px per 11 px glyph, then a gap
     out.append("</svg>")
     return "\n".join(out)
 
@@ -158,7 +168,8 @@ def energy_chart(stats):
     return svg_line_chart(
         [("kinetic", "#4fc3f7", [s["ke"] / e0 for s in stats]),
          ("potential", "#ffb74d", [s["pe"] / e0 for s in stats]),
-         ("total", "#e6e9ef", [s["energy"] / e0 for s in stats])],
+         ("total", "#e6e9ef", [s["energy"] / e0 for s in stats]),
+         ("lost to viscosity", "#e57373", [s["visc_loss"] / e0 for s in stats])],
         days, "Energy (fraction of initial total)", "time (days)",
         y_fmt=lambda v: "%.2f" % v, zero_line=True)
 
@@ -207,6 +218,9 @@ def build_report(recorder, meta):
         ("advection", meta.get("advection", "upwind")),
         ("max |mass drift|", "%.2e" % max(abs(s["mass_drift"]) for s in st)),
         ("energy change", "%+.2f %%" % (100 * (st[-1]["energy"] / st[0]["energy"] - 1))),
+        ("of which viscosity", "%+.2f %%" % (100 * st[-1]["visc_loss"] / st[0]["energy"])),
+        ("of which advection, stepping", "%+.2f %%"
+         % (100 * (st[-1]["energy"] - st[0]["energy"] - st[-1]["visc_loss"]) / st[0]["energy"])),
         ("PV range kept", "%.1f %%" % (100 * pv_range_kept(st))),
         ("potential enstrophy change", "%+.2f %%"
          % (100 * (st[-1]["penstrophy"] / st[0]["penstrophy"] - 1))),

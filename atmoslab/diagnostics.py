@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 
+from .model import shift_east, shift_west
+
 
 def total_mass(m):
     """Total fluid volume (m^3); conserved exactly by the flux-form scheme."""
@@ -61,6 +63,31 @@ def vorticity(m):
             ie = (i + 1) % nx
             out.append(0.25 * (z[r0 + i] + z[r0 + ie] + z[r1 + i] + z[r1 + ie]))
     return out
+
+
+def laplacian_dissipation(m):
+    """Rate (W, negative) at which the explicit Laplacian viscosity removes
+    kinetic energy right now: the sum of h * u * nu lap(u) over u faces plus
+    the same for v, with the stencils and wall treatment of the model.
+    Integrated over time it separates the deliberate viscosity from the
+    implicit dissipation of the advection scheme."""
+    nx = m.nx
+    u, v, h, nu = m.u, m.v, m.h, m.nu
+    if nu == 0.0:
+        return 0.0
+    inv = 1.0 / (m.dx * m.dx)
+    uW, uE = shift_west(u, nx), shift_east(u, nx)
+    uN = u[nx:] + u[-nx:]
+    uS = u[:nx] + u[:-nx]
+    hu = [0.5 * (a + b) for a, b in zip(h, shift_west(h, nx))]
+    wu = math.fsum(hh * uc * (ue + uw + un + us - 4.0 * uc)
+                   for hh, uc, uw, ue, un, us in zip(hu, u, uW, uE, uN, uS))
+    vi = v[nx:-nx]
+    vW, vE = shift_west(vi, nx), shift_east(vi, nx)
+    hv = [0.5 * (a + b) for a, b in zip(h[:-nx], h[nx:])]
+    wv = math.fsum(hh * vc * (ve + vw + vn + vs - 4.0 * vc)
+                   for hh, vc, vw, ve, vn, vs in zip(hv, vi, vW, vE, v[2 * nx:], v[:-2 * nx]))
+    return nu * inv * (wu + wv) * m.dx * m.dy
 
 
 def potential_vorticity(m):

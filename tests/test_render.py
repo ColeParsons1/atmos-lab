@@ -52,6 +52,14 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(d["count"], 5)
         self.assertEqual(len(d["stats"]), 5)
 
+    def test_viscous_loss_is_integrated_and_bounded(self):
+        st = self.rec.stats
+        self.assertEqual(st[0]["visc_loss"], 0.0)
+        self.assertTrue(all(b["visc_loss"] <= a["visc_loss"] for a, b in zip(st, st[1:])))
+        total = st[-1]["energy"] - st[0]["energy"]
+        self.assertLess(total, st[-1]["visc_loss"])   # viscosity is only part of the loss
+        self.assertLess(st[-1]["visc_loss"], 0.0)
+
     def test_pv_range_kept(self):
         st = [{"q_min": 1.0, "q_max": 3.0}, {"q_min": 1.5, "q_max": 2.5}]
         self.assertEqual(pv_range_kept(st), 0.5)
