@@ -59,6 +59,7 @@ class Recorder:
         self.quivers.append(q)
         st = diagnostics.summary(m)
         st["mass_drift"] = (st["mass"] - self.mass0) / self.mass0
+        st["step"] = m.steps
         rate = diagnostics.laplacian_dissipation(m)
         if self._visc_rate is not None:
             self.visc_loss += 0.5 * (rate + self._visc_rate[0]) * (m.time - self._visc_rate[1])

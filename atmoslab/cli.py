@@ -67,6 +67,26 @@ def _positive_float(text):
     return x
 
 
+CSV_COLUMNS = [("step", None), ("time_s", "t"), ("mass_m3", "mass"), ("mass_drift", "mass_drift"),
+               ("ke_J", "ke"), ("ape_J", "pe"), ("energy_J", "energy"),
+               ("visc_loss_J", "visc_loss"), ("max_speed_ms", "max_speed"),
+               ("max_abs_vorticity", "zeta_max"), ("h_min_m", "h_min"), ("h_max_m", "h_max"),
+               ("q_min", "q_min"), ("q_max", "q_max"), ("pot_enstrophy", "penstrophy")]
+FRONT_COLUMNS = [("front_grad_ratio", "grad_ratio"), ("front_area", "front_area"),
+                 ("frontogenesis", "frontogenesis")]
+
+
+def write_stats_csv(path, stats):
+    """One row per recorded snapshot; front columns only for tracer runs."""
+    import csv
+    cols = CSV_COLUMNS + (FRONT_COLUMNS if "grad_ratio" in stats[0] else [])
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow([name for name, _ in cols])
+        for s in stats:
+            w.writerow([s["step"] if key is None else repr(float(s[key])) for name, key in cols])
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="atmoslab",
                                  description="Rotating shallow-water atmosphere model with HTML diagnostics")
@@ -83,6 +103,8 @@ def main(argv=None):
                     help="advection scheme: first-order upwind or van Leer flux-limited "
                          "(default: the scenario's own, vanleer for front, upwind otherwise)")
     ap.add_argument("--out", default="report.html")
+    ap.add_argument("--stats-csv", metavar="PATH",
+                    help="also write the per-snapshot diagnostics as CSV")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
@@ -118,6 +140,11 @@ def main(argv=None):
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
     size = write_report(args.out, rec, meta)
+    if args.stats_csv:
+        d = os.path.dirname(args.stats_csv)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        write_stats_csv(args.stats_csv, rec.stats)
     first, final = rec.stats[0], rec.stats[-1]
     print("energy %.4e -> %.4e J (%+.2f%%), max |mass drift| %.1e"
           % (first["energy"], final["energy"], 100 * (final["energy"] / first["energy"] - 1),

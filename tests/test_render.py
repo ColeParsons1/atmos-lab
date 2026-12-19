@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import csv
 import io
 import json
 import os
@@ -122,6 +123,25 @@ class RenderTest(unittest.TestCase):
             shutil.rmtree(tmp)
         self.assertEqual(run("blob", steps=2, frames=1, nx=16, ny=8,
                              advection="vanleer")[0].advection, "vanleer")
+
+    def test_stats_csv_export(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            for scen, extra in (("blob", False), ("front", True)):
+                path = os.path.join(tmp, "sub", scen + ".csv")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["--scenario", scen, "--steps", "12", "--frames", "3", "--nx", "32",
+                          "--ny", "16", "--out", os.path.join(tmp, scen + ".html"),
+                          "--stats-csv", path, "--quiet"])
+                with open(path, newline="", encoding="utf-8") as fh:
+                    rows = list(csv.DictReader(fh))
+                self.assertEqual([r["step"] for r in rows], ["0", "4", "8", "12"])
+                self.assertEqual(float(rows[0]["mass_drift"]), 0.0)
+                self.assertLess(abs(float(rows[-1]["mass_drift"])), 1e-12)
+                self.assertEqual(float(rows[-1]["time_s"]), 12 * (150.0 if extra else 300.0))
+                self.assertEqual("front_area" in rows[0], extra)
+        finally:
+            shutil.rmtree(tmp)
 
     def test_cli_rejects_bad_arguments(self):
         for bad in (["--steps", "0"], ["--steps", "-5"], ["--frames", "0"],

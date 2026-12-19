@@ -168,6 +168,19 @@ energy 2.7837e+16 -> 2.6777e+16 J (-3.81%), max |mass drift| 0.0e+00
 wrote out/rossby.html (1138 KB, 81 frames) in 47.2s
 ```
 
+The diagnostics behind the charts can be exported for plotting elsewhere:
+
+```
+$ python3 -m atmoslab --scenario blob --steps 100 --frames 4 --nx 64 --ny 32 --out out/b.html --stats-csv out/b.csv --quiet
+$ cut -d, -f1-2,4,7 out/b.csv
+step,time_s,mass_drift,energy_J
+0,0.0,0.0,1.8896812655003526e+17
+25,7500.0,0.0,1.8676600088077296e+17
+50,15000.0,0.0,1.867512717228044e+17
+75,22500.0,0.0,1.838732211452336e+17
+100,30000.0,0.0,1.8471905388660816e+17
+```
+
 `python3 -m atmoslab.cli` works too. Options:
 
 | flag | default | meaning |
@@ -180,6 +193,7 @@ wrote out/rossby.html (1138 KB, 81 frames) in 47.2s
 | `--dt` | per scenario | time step in seconds (150 for `jet`, 300 otherwise) |
 | `--advection` | per scenario | `upwind` (first order) or `vanleer` (flux-limited, second order); `front` defaults to `vanleer`, the rest to `upwind` |
 | `--out` | `report.html` | output path (directories are created) |
+| `--stats-csv` | none | also write every snapshot's diagnostics (step, time, mass drift, energies, viscous loss, max wind, vorticity, depth range, PV extremes, potential enstrophy, and front columns for tracer runs) as CSV |
 
 The reported mass drift is `(M - M0) / M0`, with each total summed by
 `math.fsum`. The flux-form scheme keeps it at zero or within a few ulps.
