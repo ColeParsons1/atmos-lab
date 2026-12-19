@@ -63,6 +63,21 @@ def vorticity(m):
     return out
 
 
+def potential_vorticity(m):
+    """Shallow-water potential vorticity q = (zeta + f) / h at cell centres
+    (1/(m s)). In the inviscid equations q is carried with the flow, so its
+    extremes cannot grow; dissipation can only smooth them."""
+    f = m.f
+    return [(z + f) / h for z, h in zip(vorticity(m), m.h)]
+
+
+def potential_enstrophy(m):
+    """Domain integral of h q^2 / 2 (m s^-2): an inviscid invariant that
+    numerical diffusion can only decrease. Relative to its starting value it
+    measures how much of the PV field a scheme preserves."""
+    return 0.5 * math.fsum(h * q * q for h, q in zip(m.h, potential_vorticity(m))) * m.dx * m.dy
+
+
 def geostrophic_wind(m):
     """Geostrophic wind (ug, vg) at cell centres from the surface slope.
 

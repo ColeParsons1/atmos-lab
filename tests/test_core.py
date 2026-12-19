@@ -43,6 +43,16 @@ class CoreModelTest(unittest.TestCase):
         m.run(50)
         self.assertLess(max(abs(x) for x in m.u), 1e-9)
 
+    def test_potential_vorticity_of_rest_state(self):
+        m = ShallowWaterModel(16, 8, f=1.2e-4, depth=1000.0)
+        m.h[3 * 16 + 4] = 1200.0
+        q = diag.potential_vorticity(m)
+        self.assertAlmostEqual(q[0], 1.2e-7, places=20)
+        self.assertAlmostEqual(q[3 * 16 + 4], 1.0e-7, places=20)   # deeper: lower PV
+        self.assertAlmostEqual(diag.potential_enstrophy(m),
+                               0.5 * m.dx * m.dy * (127 * 1.44e-8 / 1000.0 + 1.44e-8 / 1200.0),
+                               delta=1e-12)
+
     def test_single_bump_conserves_mass_and_spreads(self):
         m = ShallowWaterModel(32, 16)
         m.h[8 * 32 + 16] += 50.0

@@ -153,6 +153,22 @@ class DiagnosticsTest(unittest.TestCase):
         self.assertGreater(loss["vanleer"], 0.0)       # still dissipative
         self.assertLess(loss["vanleer"], 0.2 * loss["upwind"])
 
+    def test_potential_vorticity_extremes_only_erode(self):
+        # PV is carried with the flow, so diffusion can only wear its
+        # extremes down; the limited scheme should keep much more of them
+        kept = {}
+        for adv in ("upwind", "vanleer"):
+            m = scenarios.make("jet", nx=48, ny=24, advection=adv)
+            q0 = diag.potential_vorticity(m)
+            z0 = diag.potential_enstrophy(m)
+            m.run(200)
+            q = diag.potential_vorticity(m)
+            self.assertLess(diag.potential_enstrophy(m), z0, adv)
+            self.assertLessEqual(max(q), max(q0), adv)
+            kept[adv] = (max(q) - min(q)) / (max(q0) - min(q0))
+        self.assertLess(kept["upwind"], 0.6)
+        self.assertGreater(kept["vanleer"], 0.85)
+
     def test_limited_advection_keeps_balanced_jet_steady(self):
         m = scenarios.jet(nx=64, ny=32, perturb=False, advection="vanleer")
         m.run(200)
