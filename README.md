@@ -109,7 +109,9 @@ energy partition and mass conservation.
   (uint8 height per frame with its own range, 2x2-averaged vorticity,
   sub-sampled wind vectors), play/pause, step, scrub, speed, field switcher,
   arrow toggle, legend, per-frame stats, a run summary, and SVG charts
-  generated in Python
+  generated in Python (energy with the viscous share, mass, PV
+  conservation, and for tracer runs a tracer field plus a front-strength
+  chart)
 - **CLI** (`atmoslab/cli.py`): `--scenario`, `--steps`, `--frames`, `--seed`,
   `--nx`, `--ny`, `--dt`, `--out`
 
@@ -155,7 +157,8 @@ $ python3 -m atmoslab --scenario front --steps 2000 --out out/front.html
 ...
 advection: vanleer
 energy 1.0457e+19 -> 9.2620e+18 J (-11.43%), max |mass drift| 0.0e+00
-wrote out/front.html (1138 KB, 81 frames) in 126.4s
+fronts: peak gradient 6.81x starting, frontal area 37.3% at the end
+wrote out/front.html (2006 KB, 81 frames) in 138.8s
 
 $ python3 -m atmoslab --scenario rossby --steps 2000 --out out/rossby.html
 atmos-lab: scenario=rossby grid=128x64 steps=2000 (Planetary wave drifting west on a beta plane)

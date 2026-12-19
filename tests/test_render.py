@@ -60,6 +60,24 @@ class RenderTest(unittest.TestCase):
         self.assertLess(total, st[-1]["visc_loss"])   # viscosity is only part of the loss
         self.assertLess(st[-1]["visc_loss"], 0.0)
 
+    def test_front_report_carries_tracer_and_chart(self):
+        model, rec = run("front", steps=40, frames=4, nx=32, ny=16)
+        enc = rec.encode()
+        self.assertEqual(len(base64.b64decode(enc["tracers"])), 5 * 32 * 16)
+        self.assertLess(enc["tmin"], 0.0)
+        self.assertGreater(enc["tmax"], 0.0)
+        self.assertEqual(rec.stats[0]["grad_ratio"], 1.0)
+        html = build_report(rec, {"scenario": "front", "description": "d", "steps": 40,
+                                  "dt": 150.0, "dx": 5e4, "f": 1e-4, "g": 9.81})
+        self.assertIn("Fronts: tracer gradient sharpening", html)
+        self.assertIn("final frontal area", html)
+        self.assertNotIn("<!--FRONT-->", html)
+        # runs without a tracer have neither
+        self.assertNotIn("tracers", self.rec.encode())
+        plain = build_report(self.rec, {"scenario": "blob", "description": "d", "steps": 40,
+                                        "dt": 300.0, "dx": 1e5, "f": 1e-4, "g": 9.81})
+        self.assertNotIn("Fronts:", plain)
+
     def test_pv_range_kept(self):
         st = [{"q_min": 1.0, "q_max": 3.0}, {"q_min": 1.5, "q_max": 2.5}]
         self.assertEqual(pv_range_kept(st), 0.5)

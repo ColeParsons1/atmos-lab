@@ -122,6 +122,9 @@ def main(argv=None):
     print("energy %.4e -> %.4e J (%+.2f%%), max |mass drift| %.1e"
           % (first["energy"], final["energy"], 100 * (final["energy"] / first["energy"] - 1),
              max(abs(s["mass_drift"]) for s in rec.stats)))
+    if "grad_ratio" in final:
+        print("fronts: peak gradient %.2fx starting, frontal area %.1f%% at the end"
+              % (max(s["grad_ratio"] for s in rec.stats), 100 * final["front_area"]))
     print("wrote %s (%.0f KB, %d frames) in %.1fs" % (args.out, size / 1024.0, len(rec.stats), wall))
     return 0
 

@@ -29,6 +29,12 @@ class Recorder:
         # (trapezoid rule between snapshots)
         self.visc_loss = 0.0
         self._visc_rate = None
+        # tracer runs (e.g. the front scenario): fronts are zones whose
+        # gradient beats the starting peak, unless the scenario says otherwise
+        self.tracers = [] if model.tracer is not None else None
+        if model.tracer is not None:
+            self.front_threshold = (getattr(model, "front_threshold", None)
+                                    or max(diagnostics.tracer_gradient(model)) or 1.0)
         self.capture(model)
 
     def capture(self, m):
@@ -58,6 +64,12 @@ class Recorder:
             self.visc_loss += 0.5 * (rate + self._visc_rate[0]) * (m.time - self._visc_rate[1])
         self._visc_rate = (rate, m.time)
         st["visc_loss"] = self.visc_loss
+        if self.tracers is not None:
+            self.tracers.append(list(m.tracer))
+            fs = diagnostics.front_stats(m, self.front_threshold)
+            st["grad_ratio"] = fs["grad_max"] / self.front_threshold
+            st["front_area"] = fs["front_area"]
+            st["frontogenesis"] = fs["frontogenesis"]
         self.stats.append(st)
 
     # ---------------------------------------------------------- encoding
@@ -83,7 +95,18 @@ class Recorder:
             for a, b in f:
                 qb.append(int(round(127 * a / smax)) & 0xFF)
                 qb.append(int(round(127 * b / smax)) & 0xFF)
+        extra = {}
+        if self.tracers:
+            tmin = min(min(f) for f in self.tracers)
+            tmax = max(max(f) for f in self.tracers)
+            span = (tmax - tmin) or 1.0
+            tb = bytearray()
+            for f in self.tracers:
+                tb.extend(max(0, min(255, int(round(255 * (x - tmin) / span)))) for x in f)
+            extra = {"tracers": base64.b64encode(bytes(tb)).decode("ascii"),
+                     "tmin": round(tmin, 3), "tmax": round(tmax, 3)}
         return {
+            **extra,
             "count": len(self.heights),
             "hmin": hmins, "hmax": hmaxs, "zmax": zmax, "smax": smax,
             "heights": base64.b64encode(bytes(hb)).decode("ascii"),
@@ -195,6 +218,17 @@ def pv_chart(stats):
         y_fmt=lambda v: "%.3f" % v)
 
 
+def front_chart(stats):
+    """Front strength over time: peak tracer gradient relative to the
+    starting peak, and the share of the domain that counts as frontal."""
+    days = [s["t"] / 86400.0 for s in stats]
+    return svg_line_chart(
+        [("peak gradient / starting peak", "#ff8a65", [s["grad_ratio"] for s in stats]),
+         ("frontal area (fraction)", "#90caf9", [s["front_area"] for s in stats])],
+        days, "Fronts: tracer gradient sharpening", "time (days)",
+        y_fmt=lambda v: "%.2f" % v, zero_line=True)
+
+
 def pv_range_kept(stats):
     r0 = stats[0]["q_max"] - stats[0]["q_min"]
     return (stats[-1]["q_max"] - stats[-1]["q_min"]) / r0 if r0 else 1.0
@@ -225,6 +259,13 @@ def build_report(recorder, meta):
         ("potential enstrophy change", "%+.2f %%"
          % (100 * (st[-1]["penstrophy"] / st[0]["penstrophy"] - 1))),
         ("peak wind", "%.1f m/s" % max(s["max_speed"] for s in st)),
+    ]
+    if "grad_ratio" in st[0]:
+        summary_rows += [
+            ("peak front gradient", "%.2fx starting" % max(s["grad_ratio"] for s in st)),
+            ("final frontal area", "%.1f %%" % (100 * st[-1]["front_area"])),
+        ]
+    summary_rows += [
         ("peak |vorticity|", "%.2e 1/s" % max(s["zeta_max"] for s in st)),
         ("depth range", "%.0f to %.0f m" % (min(s["h_min"] for s in st),
                                            max(s["h_max"] for s in st))),
@@ -236,6 +277,8 @@ def build_report(recorder, meta):
     html = html.replace("<!--ENERGY-->", energy_chart(st))
     html = html.replace("<!--MASS-->", mass_chart(st))
     html = html.replace("<!--PV-->", pv_chart(st))
+    html = html.replace("<!--FRONT-->", '<div class="panel">%s</div>' % front_chart(st)
+                        if "grad_ratio" in st[0] else "")
     html = html.replace("<!--SUMMARY-->", rows)
     return html
 
@@ -330,6 +373,7 @@ HTML = r"""<!DOCTYPE html>
     <div class="panel"><!--ENERGY--></div>
     <div class="panel"><!--MASS--></div>
     <div class="panel"><!--PV--></div>
+    <!--FRONT-->
   </div>
 </main>
 <script>
@@ -338,6 +382,9 @@ const NX = D.nx, NY = D.ny, HX = NX >> 1, HY = NY >> 1;
 function bytesOf(b64) { const s = atob(b64), a = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
 const H = bytesOf(D.heights), Z = bytesOf(D.vorts), Q = new Int8Array(bytesOf(D.quivers).buffer);
+const T = D.tracers ? bytesOf(D.tracers) : null;
+if (T) { const o = document.createElement('option'); o.value = 't'; o.textContent = 'tracer (temperature)';
+  document.getElementById('field').appendChild(o); }
 document.getElementById('sub').textContent = D.scenario + ' \u2014 ' + D.description + ' \u00b7 ' +
   NX + '\u00d7' + NY + ' cells of ' + (D.dx / 1000) + ' km \u00b7 f = ' + D.f + ' s\u207b\u00b9';
 
@@ -354,6 +401,7 @@ function ramp(stops) {
 const LUT = {
   h: ramp([[0,[20,30,90]],[0.25,[30,110,170]],[0.5,[90,180,160]],[0.75,[230,200,90]],[1,[200,60,40]]]),
   z: ramp([[0,[40,80,200]],[0.45,[180,210,240]],[0.5,[245,245,245]],[0.55,[245,200,190]],[1,[200,40,40]]]),
+  t: ramp([[0,[49,54,149]],[0.25,[116,173,209]],[0.5,[240,240,220]],[0.75,[244,109,67]],[1,[165,0,38]]]),
 };
 const map = document.getElementById('map'), ctx = map.getContext('2d');
 const offH = document.createElement('canvas'); offH.width = NX; offH.height = NY;
@@ -376,6 +424,7 @@ function draw(f) {
   const field = document.getElementById('field').value;
   ctx.imageSmoothingEnabled = document.getElementById('smooth').checked;
   if (field === 'h') { paint(imgH, offH, H, f * NX * NY, NX, NY, LUT.h); ctx.drawImage(offH, 0, 0, map.width, map.height); }
+  else if (field === 't') { paint(imgH, offH, T, f * NX * NY, NX, NY, LUT.t); ctx.drawImage(offH, 0, 0, map.width, map.height); }
   else { paint(imgZ, offZ, Z, f * HX * HY, HX, HY, LUT.z); ctx.drawImage(offZ, 0, 0, map.width, map.height); }
   if (document.getElementById('quiver').checked) {
     const sx = map.width / NX, sy = map.height / NY, n = D.qnx * D.qny, base = f * n * 2;
@@ -415,6 +464,10 @@ function legend() {
     document.getElementById('lmin').textContent = D.hmin[frame].toFixed(0) + ' m';
     document.getElementById('lmax').textContent = D.hmax[frame].toFixed(0) + ' m';
     document.getElementById('lname').textContent = 'surface height (per-frame range)';
+  } else if (field === 't') {
+    document.getElementById('lmin').textContent = D.tmin.toFixed(1) + ' K';
+    document.getElementById('lmax').textContent = D.tmax.toFixed(1) + ' K';
+    document.getElementById('lname').textContent = 'tracer (cold \u2192 warm)';
   } else {
     document.getElementById('lmin').textContent = '\u2212' + D.zmax.toExponential(1);
     document.getElementById('lmax').textContent = '+' + D.zmax.toExponential(1);
