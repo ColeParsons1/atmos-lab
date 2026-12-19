@@ -95,7 +95,7 @@ class RenderTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as log:
                 main(["--scenario", "blob", "--steps", "20", "--frames", "2", "--nx", "16",
                       "--ny", "8", "--advection", "vanleer", "--out", out, "--quiet"])
-            self.assertIn("advection=vanleer", log.getvalue())
+            self.assertIn("advection: vanleer", log.getvalue())
             with open(out, encoding="utf-8") as fh:
                 html = fh.read()
             self.assertEqual(payload(html)["advection"], "vanleer")

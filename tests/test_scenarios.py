@@ -87,6 +87,29 @@ class TracerTest(unittest.TestCase):
         self.assertEqual(diag.tracer_content(m), 0.0)
 
 
+class FrontTest(unittest.TestCase):
+    def sharpening(self, adv):
+        m = scenarios.make("front", nx=64, ny=32, advection=adv)
+        th = m.front_threshold
+        self.assertEqual(diag.front_stats(m, th)["front_area"], 0.0)
+        m.run(200)
+        return diag.front_stats(m, th)
+
+    def test_meanders_collapse_temperature_contrast_into_fronts(self):
+        vl = self.sharpening("vanleer")
+        self.assertGreater(vl["grad_max"] / scenarios.make("front", nx=64, ny=32).front_threshold, 1.8)
+        self.assertGreater(vl["front_area"], 0.1)
+        self.assertGreater(vl["frontogenesis"], 0.0)     # fronts still strengthening
+        up = self.sharpening("upwind")                   # smeared by upwind diffusion
+        self.assertLess(up["front_area"], 0.5 * vl["front_area"])
+
+    def test_front_defaults_to_limited_advection(self):
+        m = scenarios.make("front", nx=64, ny=64)
+        self.assertEqual(m.advection, "vanleer")
+        self.assertEqual(len(m.tracer), 64 * 64)
+        self.assertAlmostEqual(max(m.tracer) - min(m.tracer), 10.0, delta=1.0)
+
+
 class StabilityTest(unittest.TestCase):
     def test_no_nans_any_scenario(self):
         for name in sorted(scenarios.SCENARIOS):

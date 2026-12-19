@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 
+from . import diagnostics
 from .model import ShallowWaterModel
 
 
@@ -61,6 +62,7 @@ def jet(nx=128, ny=64, seed=0, perturb=True, u0=40.0, width_km=500.0,
         eta = balance_zonal_flow(m, rows, 0.0)
         shift = m.mean_depth - sum(eta) / ny
         m.h = [x + shift for x in m.h]
+        m.jet_axis = lambda x: y0
         m.scenario = "jet"
         return m
 
@@ -88,6 +90,7 @@ def jet(nx=128, ny=64, seed=0, perturb=True, u0=40.0, width_km=500.0,
             xv = (i + 0.5) * m.dx
             m.v[j * nx + i] = (u0 * sech2((yv - axis(xv)) / L)
                                * A * k * math.cos(k * xv + phase))
+    m.jet_axis = axis            # y of the jet axis as a function of x
     m.scenario = "jet"
     return m
 
@@ -125,6 +128,31 @@ def blob(nx=128, ny=64, seed=0, amplitude=200.0, radius_km=900.0, **kw):
             r2 = ((i + 0.5) * m.dx - xc) ** 2 + ((j + 0.5) * m.dy - yc) ** 2
             m.h[j * nx + i] += amplitude * math.exp(-r2 / (R * R))
     m.scenario = "blob"
+    return m
+
+
+def front(nx=128, ny=64, seed=0, contrast=10.0, **kw):
+    """The meandering jet carrying a temperature-like tracer: warm air
+    (+contrast/2 K) to the south of the jet axis and cold air to the north,
+    with a smooth transition as wide as the jet.
+
+    The single layer cannot feel the temperature (that needs the two-layer
+    model on the roadmap), but its troughs and ridges deform the tracer
+    exactly as they would a passive temperature field: the gradient
+    collapses into narrow bands, i.e. the kinematics of frontogenesis.
+    ``model.front_threshold`` is the starting peak gradient; zones that
+    exceed it count as fronts. Van Leer advection is the default here,
+    since upwind diffusion would smear the bands it is meant to show.
+    """
+    kw.setdefault("advection", "vanleer")
+    width_km = kw.get("width_km", 500.0)
+    m = jet(nx, ny, seed=seed, **kw)
+    L = width_km * 1e3
+    m.tracer = [-0.5 * contrast * math.tanh(((c // nx + 0.5) * m.dy
+                                             - m.jet_axis(((c % nx) + 0.5) * m.dx)) / L)
+                for c in range(nx * ny)]
+    m.front_threshold = max(diagnostics.tracer_gradient(m))
+    m.scenario = "front"
     return m
 
 
@@ -171,6 +199,7 @@ SCENARIOS = {
     "jet": (jet, "Perturbed geostrophic jet meandering into troughs and ridges"),
     "mountain": (mountain, "Balanced westerly flow over an isolated Gaussian mountain"),
     "blob": (blob, "Dense fluid dome collapsing into gravity waves and an anticyclone"),
+    "front": (front, "Meandering jet deforming a temperature contrast into fronts"),
     "rossby": (rossby, "Planetary wave drifting west on a beta plane"),
 }
 

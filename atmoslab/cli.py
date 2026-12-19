@@ -17,7 +17,7 @@ from .render import Recorder, write_report
 
 
 def run(scenario="jet", steps=2000, frames=80, seed=0, nx=128, ny=64,
-        dt=None, progress=None, advection="upwind"):
+        dt=None, progress=None, advection=None):
     """Run a scenario, recording at most ``frames`` snapshots after the
     starting state (the last step is always recorded). Returns (model, recorder)."""
     model = scenarios.make(scenario, nx=nx, ny=ny, seed=seed, dt=dt, advection=advection)
@@ -79,8 +79,9 @@ def main(argv=None):
     ap.add_argument("--ny", type=_positive_int(MIN_CELLS), default=64)
     ap.add_argument("--dt", type=_positive_float, default=None,
                     help="time step in seconds (default: scenario's own, 150 s for jet, 300 s otherwise)")
-    ap.add_argument("--advection", default="upwind", choices=ADVECTION_SCHEMES,
-                    help="advection scheme: first-order upwind or van Leer flux-limited")
+    ap.add_argument("--advection", default=None, choices=ADVECTION_SCHEMES,
+                    help="advection scheme: first-order upwind or van Leer flux-limited "
+                         "(default: the scenario's own, vanleer for front, upwind otherwise)")
     ap.add_argument("--out", default="report.html")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
@@ -100,8 +101,8 @@ def main(argv=None):
             sys.stdout.flush()
 
     desc = scenarios.SCENARIOS[args.scenario][1]
-    print("atmos-lab: scenario=%s grid=%dx%d steps=%d advection=%s (%s)"
-          % (args.scenario, args.nx, args.ny, args.steps, args.advection, desc))
+    print("atmos-lab: scenario=%s grid=%dx%d steps=%d (%s)"
+          % (args.scenario, args.nx, args.ny, args.steps, desc))
     try:
         model, rec = run(args.scenario, args.steps, args.frames, args.seed,
                          args.nx, args.ny, args.dt, progress, args.advection)
@@ -109,9 +110,10 @@ def main(argv=None):
         print("atmoslab: error: %s" % exc, file=sys.stderr)
         return 1
     wall = time.time() - t0
+    print("advection: %s" % model.advection)
     meta = {"scenario": args.scenario, "description": desc, "steps": args.steps,
             "dt": model.dt, "dx": model.dx, "f": model.f, "g": model.g,
-            "seed": args.seed, "wall": wall, "advection": args.advection}
+            "seed": args.seed, "wall": wall, "advection": model.advection}
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

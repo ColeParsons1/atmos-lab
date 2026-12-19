@@ -92,6 +92,14 @@ energy partition and mass conservation.
   - `blob`: a 200 m dome of fluid at rest collapses, radiates inertia-gravity
     wave rings, and leaves a geostrophically adjusted anticyclone
     (100 km grid, 300 s step, 6.9 days)
+  - `front`: the `jet` carrying a 10 K temperature-like passive tracer, warm
+    to the south of the axis and cold to the north. The meanders squeeze the
+    contrast into narrow bands — the kinematics of frontogenesis — which
+    `diagnostics.front_stats` measures (peak gradient, frontal area, mean
+    Petterssen frontogenesis). The single layer does not feel the
+    temperature; dynamically active fronts need the two-layer model on the
+    roadmap. Uses van Leer advection by default; at 64x32 the peak gradient
+    grows 2.4x in 300 steps (1.4x with upwind)
   - `rossby`: a balanced wave-number-2 planetary wave on a beta plane
     (`beta = 1.6e-11 m^-1 s^-1`) that drifts west at the Rossby phase speed
     `c = -beta / (k^2 + l^2 + 1/Ld^2)` = -8.5 m/s, about 5,100 km in 6.9 days
@@ -143,9 +151,16 @@ wrote reports/blob.html (1133 KB, 81 frames) in 49.1s
 ```
 
 ```
-$ python3 -m atmoslab --scenario rossby --steps 2000 --out out/rossby.html
-atmos-lab: scenario=rossby grid=128x64 steps=2000 advection=upwind (Planetary wave drifting west on a beta plane)
+$ python3 -m atmoslab --scenario front --steps 2000 --out out/front.html
 ...
+advection: vanleer
+energy 1.0457e+19 -> 9.2620e+18 J (-11.43%), max |mass drift| 0.0e+00
+wrote out/front.html (1138 KB, 81 frames) in 126.4s
+
+$ python3 -m atmoslab --scenario rossby --steps 2000 --out out/rossby.html
+atmos-lab: scenario=rossby grid=128x64 steps=2000 (Planetary wave drifting west on a beta plane)
+...
+advection: upwind
 energy 2.7837e+16 -> 2.6777e+16 J (-3.81%), max |mass drift| 0.0e+00
 wrote out/rossby.html (1138 KB, 81 frames) in 47.2s
 ```
@@ -160,7 +175,7 @@ wrote out/rossby.html (1138 KB, 81 frames) in 47.2s
 | `--seed` | 0 | seed for the jet's meander phase and noise |
 | `--nx`, `--ny` | 128, 64 | grid size |
 | `--dt` | per scenario | time step in seconds (150 for `jet`, 300 otherwise) |
-| `--advection` | `upwind` | `upwind` (first order) or `vanleer` (flux-limited, second order) |
+| `--advection` | per scenario | `upwind` (first order) or `vanleer` (flux-limited, second order); `front` defaults to `vanleer`, the rest to `upwind` |
 | `--out` | `report.html` | output path (directories are created) |
 
 The reported mass drift is `(M - M0) / M0`, with each total summed by
