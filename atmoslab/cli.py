@@ -17,10 +17,11 @@ from .render import Recorder, write_report
 
 
 def run(scenario="jet", steps=2000, frames=80, seed=0, nx=128, ny=64,
-        dt=None, progress=None, advection=None):
+        dt=None, progress=None, advection=None, beta=None):
     """Run a scenario, recording at most ``frames`` snapshots after the
     starting state (the last step is always recorded). Returns (model, recorder)."""
-    model = scenarios.make(scenario, nx=nx, ny=ny, seed=seed, dt=dt, advection=advection)
+    model = scenarios.make(scenario, nx=nx, ny=ny, seed=seed, dt=dt, advection=advection,
+                           beta=beta)
     frames = max(1, frames)
     every = max(1, -(-steps // frames))   # ceiling, so frames is an upper bound
     c0 = model.cfl()
@@ -103,6 +104,9 @@ def main(argv=None):
                     help="advection scheme: first-order upwind or van Leer flux-limited "
                          "(default: the scenario's own, vanleer for front, upwind otherwise)")
     ap.add_argument("--out", default="report.html")
+    ap.add_argument("--beta", type=float, default=None,
+                    help="df/dy in 1/(m s) for a beta plane, e.g. 1.6e-11 "
+                         "(default: the scenario's own, 1.6e-11 for rossby, 0 otherwise)")
     ap.add_argument("--stats-csv", metavar="PATH",
                     help="also write the per-snapshot diagnostics as CSV")
     ap.add_argument("--quiet", action="store_true")
@@ -127,7 +131,7 @@ def main(argv=None):
           % (args.scenario, args.nx, args.ny, args.steps, desc))
     try:
         model, rec = run(args.scenario, args.steps, args.frames, args.seed,
-                         args.nx, args.ny, args.dt, progress, args.advection)
+                         args.nx, args.ny, args.dt, progress, args.advection, args.beta)
     except (ValueError, FloatingPointError) as exc:
         print("atmoslab: error: %s" % exc, file=sys.stderr)
         return 1
@@ -135,7 +139,7 @@ def main(argv=None):
     print("advection: %s" % model.advection)
     meta = {"scenario": args.scenario, "description": desc, "steps": args.steps,
             "dt": model.dt, "dx": model.dx, "f": model.f, "g": model.g,
-            "seed": args.seed, "wall": wall, "advection": model.advection}
+            "seed": args.seed, "wall": wall, "advection": model.advection, "beta": model.beta}
     out_dir = os.path.dirname(args.out)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

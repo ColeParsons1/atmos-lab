@@ -143,6 +143,23 @@ class RenderTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_cli_beta_flag(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            out = os.path.join(tmp, "m.html")
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["--scenario", "mountain", "--steps", "5", "--frames", "1", "--nx", "16",
+                      "--ny", "8", "--beta", "1.6e-11", "--out", out, "--quiet"])
+            with open(out, encoding="utf-8") as fh:
+                html = fh.read()
+            self.assertEqual(payload(html)["beta"], 1.6e-11)
+            self.assertIn("beta = 1.6e-11", html)
+        finally:
+            shutil.rmtree(tmp)
+        self.assertEqual(run("rossby", steps=1, frames=1, nx=16, ny=8)[0].beta, 1.6e-11)
+        self.assertEqual(run("rossby", steps=1, frames=1, nx=16, ny=8, beta=0.0)[0].beta, 0.0)
+        self.assertEqual(run("blob", steps=1, frames=1, nx=16, ny=8)[0].beta, 0.0)
+
     def test_cli_rejects_bad_arguments(self):
         for bad in (["--steps", "0"], ["--steps", "-5"], ["--frames", "0"],
                     ["--nx", "4"], ["--ny", "0"], ["--nx", "abc"],

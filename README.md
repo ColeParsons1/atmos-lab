@@ -193,6 +193,7 @@ step,time_s,mass_drift,energy_J
 | `--dt` | per scenario | time step in seconds (150 for `jet`, 300 otherwise) |
 | `--advection` | per scenario | `upwind` (first order) or `vanleer` (flux-limited, second order); `front` defaults to `vanleer`, the rest to `upwind` |
 | `--out` | `report.html` | output path (directories are created) |
+| `--beta` | per scenario | beta-plane df/dy in 1/(m s) (`1.6e-11` for `rossby`, `0` otherwise) |
 | `--stats-csv` | none | also write every snapshot's diagnostics (step, time, mass drift, energies, viscous loss, max wind, vorticity, depth range, PV extremes, potential enstrophy, and front columns for tracer runs) as CSV |
 
 The reported mass drift is `(M - M0) / M0`, with each total summed by

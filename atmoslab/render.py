@@ -251,6 +251,8 @@ def build_report(recorder, meta):
         ("simulated time", "%.2f days" % (st[-1]["t"] / 86400.0)),
         ("steps / dt", "%d / %g s" % (meta["steps"], meta["dt"])),
         ("advection", meta.get("advection", "upwind")),
+        ("Coriolis", "f = %g 1/s" % meta["f"] + (", beta = %g 1/(m s)" % meta["beta"]
+                                                 if meta.get("beta") else " (f-plane)")),
         ("max |mass drift|", "%.2e" % max(abs(s["mass_drift"]) for s in st)),
         ("energy change", "%+.2f %%" % (100 * (st[-1]["energy"] / st[0]["energy"] - 1))),
         ("of which viscosity", "%+.2f %%" % (100 * st[-1]["visc_loss"] / st[0]["energy"])),
