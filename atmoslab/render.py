@@ -170,6 +170,25 @@ def mass_chart(stats):
         days, "Mass conservation: (M - M0) / M0", "time (days)", zero_line=True)
 
 
+def pv_chart(stats):
+    """Potential-vorticity conservation: potential enstrophy and the PV range
+    (max q - min q), each as a fraction of its starting value. Both stay at
+    1 in the inviscid equations; numerical diffusion pulls them down."""
+    days = [s["t"] / 86400.0 for s in stats]
+    z0 = stats[0]["penstrophy"] or 1.0
+    r0 = (stats[0]["q_max"] - stats[0]["q_min"]) or 1.0
+    return svg_line_chart(
+        [("PV range", "#ce93d8", [(s["q_max"] - s["q_min"]) / r0 for s in stats]),
+         ("potential enstrophy", "#4db6ac", [s["penstrophy"] / z0 for s in stats])],
+        days, "PV conservation (fraction of starting value)", "time (days)",
+        y_fmt=lambda v: "%.3f" % v)
+
+
+def pv_range_kept(stats):
+    r0 = stats[0]["q_max"] - stats[0]["q_min"]
+    return (stats[-1]["q_max"] - stats[-1]["q_min"]) / r0 if r0 else 1.0
+
+
 # ------------------------------------------------------------------ html
 def build_report(recorder, meta):
     payload = dict(meta)
@@ -188,6 +207,9 @@ def build_report(recorder, meta):
         ("advection", meta.get("advection", "upwind")),
         ("max |mass drift|", "%.2e" % max(abs(s["mass_drift"]) for s in st)),
         ("energy change", "%+.2f %%" % (100 * (st[-1]["energy"] / st[0]["energy"] - 1))),
+        ("PV range kept", "%.1f %%" % (100 * pv_range_kept(st))),
+        ("potential enstrophy change", "%+.2f %%"
+         % (100 * (st[-1]["penstrophy"] / st[0]["penstrophy"] - 1))),
         ("peak wind", "%.1f m/s" % max(s["max_speed"] for s in st)),
         ("peak |vorticity|", "%.2e 1/s" % max(s["zeta_max"] for s in st)),
         ("depth range", "%.0f to %.0f m" % (min(s["h_min"] for s in st),
@@ -199,6 +221,7 @@ def build_report(recorder, meta):
     html = HTML.replace("/*__DATA__*/null", json.dumps(payload, separators=(",", ":")))
     html = html.replace("<!--ENERGY-->", energy_chart(st))
     html = html.replace("<!--MASS-->", mass_chart(st))
+    html = html.replace("<!--PV-->", pv_chart(st))
     html = html.replace("<!--SUMMARY-->", rows)
     return html
 
@@ -292,6 +315,7 @@ HTML = r"""<!DOCTYPE html>
   <div class="charts">
     <div class="panel"><!--ENERGY--></div>
     <div class="panel"><!--MASS--></div>
+    <div class="panel"><!--PV--></div>
   </div>
 </main>
 <script>

@@ -112,7 +112,11 @@ def correlation(a, b):
 def summary(m):
     e = energy(m)
     z = vorticity(m)
+    q = potential_vorticity(m)
     return {
+        "q_min": min(q),
+        "q_max": max(q),
+        "penstrophy": 0.5 * math.fsum(h * x * x for h, x in zip(m.h, q)) * m.dx * m.dy,
         "t": m.time,
         "mass": total_mass(m),
         "ke": e["kinetic"],

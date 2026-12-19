@@ -11,7 +11,8 @@ import xml.etree.ElementTree as ET
 
 from atmoslab import scenarios
 from atmoslab.cli import main, run
-from atmoslab.render import Recorder, build_report, energy_chart, mass_chart
+from atmoslab.render import (Recorder, build_report, energy_chart, mass_chart, pv_chart,
+                             pv_range_kept)
 
 
 def payload(html):
@@ -32,7 +33,8 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(len(enc["hmin"]), 5)
 
     def test_charts_are_valid_svg(self):
-        for svg in (energy_chart(self.rec.stats), mass_chart(self.rec.stats)):
+        for svg in (energy_chart(self.rec.stats), mass_chart(self.rec.stats),
+                    pv_chart(self.rec.stats)):
             root = ET.fromstring(svg)
             self.assertTrue(root.tag.endswith("svg"))
             self.assertTrue(any(el.tag.endswith("polyline") for el in root.iter()))
@@ -42,10 +44,20 @@ class RenderTest(unittest.TestCase):
                                        "dt": 300.0, "dx": 1e5, "f": 1e-4, "g": 9.81})
         self.assertTrue(html.startswith("<!DOCTYPE html>"))
         self.assertNotIn("<!--ENERGY-->", html)
+        self.assertNotIn("<!--PV-->", html)
+        self.assertIn("PV conservation", html)
+        self.assertIn("PV range kept", html)
         self.assertNotIn("src=\"http", html)
         d = payload(html)
         self.assertEqual(d["count"], 5)
         self.assertEqual(len(d["stats"]), 5)
+
+    def test_pv_range_kept(self):
+        st = [{"q_min": 1.0, "q_max": 3.0}, {"q_min": 1.5, "q_max": 2.5}]
+        self.assertEqual(pv_range_kept(st), 0.5)
+        self.assertEqual(pv_range_kept(st[:1] * 2), 1.0)
+        kept = pv_range_kept(self.rec.stats)
+        self.assertTrue(0.0 < kept <= 1.0, kept)
 
     def test_cli_end_to_end(self):
         tmp = tempfile.mkdtemp()
